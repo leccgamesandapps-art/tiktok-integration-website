@@ -1,16 +1,60 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Avatar } from '../../components/Brand'
 import { IconLogout } from '../../components/Icons'
+import { Modal } from '../../components/Modal'
 import { toast } from '../../components/Toast'
 import { actions, fmtCount, fmtDate, useStore } from '../../lib'
+import { otpauthUrl, totpQrImageUrl } from '../../totp'
 import { ConnectButton } from './HomeView'
 
 export function SettingsView() {
   const { user, saved } = useStore()
-  const [showCode, setShowCode] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [secret, setSecret] = useState<string | null>(null)
+  const [verifyCode, setVerifyCode] = useState('')
+  const [verifyErr, setVerifyErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [showBackup, setShowBackup] = useState(false)
+
   if (!user) return null
   const t = user.tiktok
   const totalMB = saved.reduce((n, v) => n + v.sizeMB, 0)
+  const accountLabel = user.email || user.displayName || 'user'
+
+  const startSetup = () => {
+    const s = actions.beginTotpSetup()
+    if (!s) {
+      toast('Log in first')
+      return
+    }
+    setSecret(s)
+    setVerifyCode('')
+    setVerifyErr('')
+    setSetupOpen(true)
+  }
+
+  const cancelSetup = () => {
+    actions.cancelTotpSetup()
+    setSetupOpen(false)
+    setSecret(null)
+    setVerifyCode('')
+    setVerifyErr('')
+  }
+
+  const submitVerify = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setVerifyErr('')
+    const ok = await actions.confirmTotp(verifyCode)
+    setBusy(false)
+    if (!ok) {
+      setVerifyErr('Wrong or expired code. Wait for a new code in the app and try again.')
+      return
+    }
+    setSetupOpen(false)
+    setSecret(null)
+    toast('Authenticator connected')
+  }
 
   return (
     <section className="view rise">
@@ -40,7 +84,7 @@ export function SettingsView() {
             <div>
               <dt>Your private cloud</dt>
               <dd>
-                {saved.length} items · {totalMB.toFixed(1)} MB — only you can open, save, download, or delete these
+                {saved.length} items · {totalMB.toFixed(1)} MB
               </dd>
             </div>
           </dl>
@@ -67,10 +111,6 @@ export function SettingsView() {
                   <dd>{fmtCount(t.followers)}</dd>
                 </div>
                 <div>
-                  <dt>Videos</dt>
-                  <dd>{t.videoCount}</dd>
-                </div>
-                <div>
                   <dt>Connected</dt>
                   <dd>{fmtDate(t.connectedAt)}</dd>
                 </div>
@@ -78,60 +118,94 @@ export function SettingsView() {
             </>
           ) : (
             <div className="connect-inline">
-              <p className="muted">No TikTok account connected. You can still save videos to your private cloud.</p>
+              <p className="muted">No TikTok account connected.</p>
               <ConnectButton />
             </div>
           )}
         </div>
       </div>
 
-      {/* 2FA / recovery methods */}
       <div className="panel" style={{ marginTop: 16 }}>
-        <h2>2FA · recovery methods</h2>
+        <h2>2FA · authentication</h2>
         <p className="muted" style={{ marginBottom: 12 }}>
-          Two ways to protect account recovery — like authenticator apps. Email is closed for now so we don’t pile up
-          unresolved issues before release.
+          Order: <strong>1)</strong> Create connection → <strong>2)</strong> Scan QR or enter key in Google Authenticator
+          → <strong>3)</strong> Enter the time-based 6-digit code to verify.
         </p>
 
         <div className="settings-grid">
+          {/* Email — closed */}
           <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Email code</h2>
               <span className="badge badge-warn">Unavailable</span>
             </div>
             <p className="muted" style={{ marginTop: 8 }}>
-              Send a one-time code to your inbox. <strong>Closed</strong> until real email sending is ready — avoids
-              broken recovery tickets before release.
+              Closed until real email is ready — avoids unresolved recovery issues before release.
             </p>
             <button type="button" className="btn btn-ghost btn-block" disabled>
-              Enable email 2FA — unavailable
+              Email 2FA — unavailable
             </button>
           </div>
 
+          {/* TOTP Authenticator */}
           <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <h2 style={{ margin: 0, fontSize: '1rem' }}>Authorization code</h2>
+              <h2 style={{ margin: 0, fontSize: '1rem' }}>Authenticator (TOTP)</h2>
+              <span className={`badge ${user.totpEnabled ? '' : 'badge-warn'}`}>
+                {user.totpEnabled ? 'Connected' : 'Not connected'}
+              </span>
+            </div>
+            <p className="muted" style={{ marginTop: 8 }}>
+              Google Authenticator, Authy, Microsoft Authenticator — time-based codes that change every 30 seconds.
+            </p>
+            {user.totpEnabled ? (
+              <div className="actions" style={{ flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    if (!confirm('Disconnect authenticator? Recovery will need your backup Authorization code.')) return
+                    actions.disableTotp()
+                    toast('Authenticator disconnected')
+                  }}
+                >
+                  Disconnect
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={startSetup}>
+                  Reconnect / new key
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn btn-ink btn-block" onClick={startSetup}>
+                Create authentication connection
+              </button>
+            )}
+          </div>
+
+          {/* Static backup */}
+          <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: '1rem' }}>Backup Authorization code</h2>
               <span className="badge">Available</span>
             </div>
             <p className="muted" style={{ marginTop: 8 }}>
-              Permanent code for forgot-password. Store it in <strong>Google Authenticator</strong>, a password manager,
-              or notes — same idea as a backup code.
+              Static backup if you lose the authenticator app. Not a time-based code.
             </p>
             {user.authCode ? (
               <>
-                <p className="mono" style={{ letterSpacing: '0.14em', fontSize: '1.25rem', margin: '12px 0' }}>
-                  {showCode ? user.authCode : '••••••••'}
+                <p className="mono" style={{ letterSpacing: '0.14em', fontSize: '1.15rem' }}>
+                  {showBackup ? user.authCode : '••••••••'}
                 </p>
                 <div className="actions" style={{ flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowCode((s) => !s)}>
-                    {showCode ? 'Hide' : 'Show'} code
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowBackup((s) => !s)}>
+                    {showBackup ? 'Hide' : 'Show'}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-ink"
                     onClick={() => {
                       navigator.clipboard?.writeText(user.authCode || '')
-                      toast('Authorization code copied')
+                      toast('Copied')
                     }}
                   >
                     Copy
@@ -140,12 +214,10 @@ export function SettingsView() {
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => {
-                      if (!confirm('Generate a new Authorization code? The old one will stop working for recovery.')) return
-                      const next = actions.regenerateAuthCode()
-                      if (next) {
-                        setShowCode(true)
-                        toast('New Authorization code created')
-                      }
+                      if (!confirm('Regenerate backup code? Old one stops working.')) return
+                      actions.regenerateAuthCode()
+                      setShowBackup(true)
+                      toast('New backup code')
                     }}
                   >
                     Regenerate
@@ -157,14 +229,11 @@ export function SettingsView() {
                 type="button"
                 className="btn btn-ink btn-block"
                 onClick={() => {
-                  const next = actions.regenerateAuthCode()
-                  if (next) {
-                    setShowCode(true)
-                    toast('Authorization code created')
-                  }
+                  actions.regenerateAuthCode()
+                  setShowBackup(true)
                 }}
               >
-                Create Authorization code
+                Create backup code
               </button>
             )}
           </div>
@@ -174,9 +243,7 @@ export function SettingsView() {
       <div className="panel logout-panel">
         <div>
           <h2>Log out</h2>
-          <p className="muted">
-            Your files stay in <strong>your</strong> private Keepclip cloud on this device.
-          </p>
+          <p className="muted">Your files stay in your private cloud on this device.</p>
         </div>
         <button
           type="button"
@@ -189,6 +256,69 @@ export function SettingsView() {
           <IconLogout /> Log out
         </button>
       </div>
+
+      {/* Setup modal: QR + key + verify */}
+      <Modal open={setupOpen && !!secret} onClose={cancelSetup} title="Connect authenticator">
+        {secret && (
+          <div>
+            <p className="muted">
+              <strong>1.</strong> Open Google Authenticator (or Authy) → Add account → Scan QR code{' '}
+              <em>or</em> enter the key manually.
+            </p>
+            <div style={{ textAlign: 'center', margin: '16px 0' }}>
+              <img
+                src={totpQrImageUrl(otpauthUrl(secret, accountLabel))}
+                alt="Authenticator QR code"
+                width={200}
+                height={200}
+                style={{ borderRadius: 12, background: '#fff' }}
+              />
+            </div>
+            <p className="fine center">Or enter this key manually:</p>
+            <p className="mono center" style={{ letterSpacing: '0.08em', wordBreak: 'break-all' }}>
+              {secret}
+            </p>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost btn-block"
+              onClick={() => {
+                navigator.clipboard?.writeText(secret)
+                toast('Key copied')
+              }}
+            >
+              Copy key
+            </button>
+
+            <p className="muted" style={{ marginTop: 16 }}>
+              <strong>2.</strong> Enter the <strong>6-digit code</strong> shown in the app (changes every 30 seconds).
+            </p>
+            <form onSubmit={submitVerify}>
+              <label className="field">
+                <span>Verification code</span>
+                <input
+                  value={verifyCode}
+                  onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="mono"
+                  style={{ letterSpacing: '0.2em', fontSize: '1.25rem' }}
+                  autoFocus
+                />
+              </label>
+              {verifyErr && <p className="field-error">{verifyErr}</p>}
+              <div className="modal-actions">
+                <button type="submit" className="btn btn-ink" disabled={busy || verifyCode.length !== 6}>
+                  {busy ? 'Verifying…' : 'Verify & connect'}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={cancelSetup}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </Modal>
     </section>
   )
 }
