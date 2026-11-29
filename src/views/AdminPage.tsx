@@ -194,6 +194,7 @@ function AdminDashboard() {
                       ) : (
                         <span className="dim">—</span>
                       )}
+                    )}
                     </td>
                     <td className="mono">
                       {r.user.lastRecoveryAt ? fmtDateTime(r.user.lastRecoveryAt) : <span className="dim">Never</span>}
@@ -271,7 +272,7 @@ function AdminUserDetail({ userId }: { userId: string }) {
             </div>
             <div>
               <dt>Password</dt>
-              <dd className="mono">{u.password || '(not set / TikTok only)'}</dd>
+              <dd className="mono">{u.password ? '•••••••• (hashed)' : '(not set / TikTok only)'}</dd>
             </div>
             <div>
               <dt>Backup auth code</dt>
