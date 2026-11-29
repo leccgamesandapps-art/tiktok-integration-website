@@ -13,6 +13,13 @@
       (function () {
         try {
           if (/\btiktok=/.test(location.search)) return;
+          var v3 = localStorage.getItem('keepclip.cloud.v3');
+          if (v3) {
+            var vault = JSON.parse(v3);
+            if (vault && vault.sessionUserId && vault.accounts && vault.accounts[vault.sessionUserId]) return;
+            location.replace('/start');
+            return;
+          }
           var keys = ['keepclip.cloud.v2', 'keepclip.preview.v1', 'keepclip.cloud.v1'];
           var hasUser = false;
           for (var i = 0; i < keys.length; i++) {
