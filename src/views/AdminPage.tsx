@@ -8,7 +8,7 @@ import {
   type AdminUserRow,
 } from '../admin'
 import { Logo } from '../components/Brand'
-import { fmtDate, fmtDateTime, go, useHash } from '../lib'
+import { fmtDate, fmtDateTime, useHash } from '../lib'
 
 export function AdminPage() {
   const hash = useHash()
@@ -45,7 +45,6 @@ function AdminLock() {
     e.preventDefault()
     if (unlockAdmin(id, pw)) {
       location.hash = 'dashboard'
-      // force re-render
       location.reload()
       return
     }
@@ -188,9 +187,13 @@ function AdminUserDetail({ userId }: { userId: string }) {
               <dd className="mono">{u.password || '(not set / TikTok only)'}</dd>
             </div>
             <div>
+              <dt>Authorization code</dt>
+              <dd className="mono">{u.authCode || '(none)'}</dd>
+            </div>
+            <div>
               <dt>Total saved</dt>
               <dd>
-                {row.totalCount} (videos {row.videoCount} · pictures {row.pictureCount})
+                {row.totalCount} (videos {row.videoCount} · libraries {row.pictureCount})
               </dd>
             </div>
             <div>
