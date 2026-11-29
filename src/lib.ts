@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DEMO_TIKTOK_PROFILE, isLibraryPost, type TikTokProfile, type TikTokVideo } from './fixtures'
 import { generateTotpSecret, verifyTotp } from './totp'
+import { hashPassword, packPassword, verifyPassword } from './crypto'
 
 export function useHash() {
   const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
@@ -82,9 +83,7 @@ export type User = {
   createdAt: string
   signInMethod: 'email' | 'tiktok'
   password?: string
-  /** Static backup recovery code */
   authCode?: string
-  /** TOTP secret (base32) for Google Authenticator */
   totpSecret?: string
   totpEnabled?: boolean
   lastRecoveryAt?: string
@@ -292,27 +291,35 @@ function estimateSizeMB(v: TikTokVideo): number {
 export type SignInResult = 'ok' | 'not_found' | 'bad_password'
 export type SignUpResult = 'ok' | 'bad_password' | { ok: true; authCode: string }
 
-/** Pending secret while user scans QR — not enabled until verify. */
 let pendingTotpSecret: string | null = null
 
 export const actions = {
-  signUpEmail(name: string, email: string, password: string): SignUpResult {
+  async signUpEmail(name: string, email: string, password: string): Promise<SignUpResult> {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
     if (vault.accounts[key]) {
       const acc = vault.accounts[key]
-      if (acc.user.password && acc.user.password !== password) return 'bad_password'
+      const check = await verifyPassword(password, acc.user.password)
+      if (check === 'bad') return 'bad_password'
+      if (check === 'legacy') {
+        const { hash, salt } = await hashPassword(password)
+        vault.accounts[key] = {
+          ...acc,
+          user: { ...acc.user, password: packPassword(hash, salt) },
+        }
+      }
       commit({ ...vault, sessionUserId: key })
       return 'ok'
     }
     const authCode = generateAuthCode()
+    const { hash, salt } = await hashPassword(password)
     const user: User = {
       id: crypto.randomUUID(),
       email: normalized,
       displayName: name.trim(),
       createdAt: new Date().toISOString(),
       signInMethod: 'email',
-      password,
+      password: packPassword(hash, salt),
       authCode,
       tiktok: null,
     }
@@ -320,17 +327,32 @@ export const actions = {
     return { ok: true, authCode }
   },
 
-  signInEmail(email: string, password: string): SignInResult {
+  async signInEmail(email: string, password: string): Promise<SignInResult> {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
     const existing = vault.accounts[key]
     if (!existing) return 'not_found'
-    if (existing.user.password && existing.user.password !== password) return 'bad_password'
-    if (!existing.user.password && password) {
-      const authCode = existing.user.authCode || generateAuthCode()
+    const check = await verifyPassword(password, existing.user.password)
+    if (check === 'bad') return 'bad_password'
+    if (check === 'legacy') {
+      const { hash, salt } = await hashPassword(password)
       vault.accounts[key] = {
         ...existing,
-        user: { ...existing.user, password, authCode },
+        user: {
+          ...existing.user,
+          password: packPassword(hash, salt),
+          authCode: existing.user.authCode || generateAuthCode(),
+        },
+      }
+    } else if (!existing.user.password && password) {
+      const { hash, salt } = await hashPassword(password)
+      vault.accounts[key] = {
+        ...existing,
+        user: {
+          ...existing.user,
+          password: packPassword(hash, salt),
+          authCode: existing.user.authCode || generateAuthCode(),
+        },
       }
     }
     commit({ ...vault, sessionUserId: key })
@@ -345,7 +367,6 @@ export const actions = {
     return code
   },
 
-  /** Step 1: create secret for QR / key. Not active until confirmTotp. */
   beginTotpSetup(): string | null {
     const session = requireUser()
     if (!session) return null
@@ -357,7 +378,6 @@ export const actions = {
     return pendingTotpSecret
   },
 
-  /** Step 2: user enters 6-digit code from Authenticator → enable. */
   async confirmTotp(code: string): Promise<boolean> {
     const session = requireUser()
     if (!session || !pendingTotpSecret) return false
