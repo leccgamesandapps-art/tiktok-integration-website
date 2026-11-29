@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { Logo } from '../components/Brand'
 import { IconArchive, IconGear, IconHome, IconLink } from '../components/Icons'
 import { applyTikTokProfile, useHash, useStore } from '../lib'
@@ -14,11 +14,40 @@ const NAV = [
   { id: 'settings', label: 'Settings', icon: <IconGear /> },
 ]
 
+class DashErrorBoundary extends Component<{ children: ReactNode }, { err: string | null }> {
+  state = { err: null as string | null }
+  static getDerivedStateFromError(e: Error) {
+    return { err: e?.message || 'Unknown error' }
+  }
+  componentDidCatch(e: Error, info: ErrorInfo) {
+    console.error('Dashboard crash', e, info)
+  }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="page dash" style={{ padding: 24, maxWidth: 480, margin: '40px auto' }}>
+          <h1>Something broke on this screen</h1>
+          <p className="muted mono">{this.state.err}</p>
+          <p className="muted">Try Home, or hard-refresh. Your saves are still in this device’s vault.</p>
+          <div className="actions" style={{ marginTop: 16 }}>
+            <a className="btn btn-ink" href="/dashboard#home">
+              Home
+            </a>
+            <button type="button" className="btn btn-ghost" onClick={() => location.reload()}>
+              Reload
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export function DashboardPage() {
   const { user, saved } = useStore()
   const hash = useHash() || 'home'
 
-  // OAuth return: /dashboard#home?tiktok=...
   useEffect(() => {
     try {
       const params = new URLSearchParams(location.search)
@@ -33,13 +62,20 @@ export function DashboardPage() {
     }
   }, [])
 
-  // No account → go to /start (not start.html)
   useEffect(() => {
     if (user) return
-    // Allow a brief moment for OAuth payload to apply user
+    if (sessionStorage.getItem('kc.redirecting') === '1') return
     const t = setTimeout(() => {
-      if (!useStore().user) location.replace('/start')
-    }, 300)
+      if (useStore().user) return
+      if (sessionStorage.getItem('kc.redirecting') === '1') return
+      sessionStorage.setItem('kc.redirecting', '1')
+      setTimeout(() => {
+        try {
+          sessionStorage.removeItem('kc.redirecting')
+        } catch {}
+      }, 1500)
+      location.replace('/start#signin')
+    }, 400)
     return () => clearTimeout(t)
   }, [user])
 
@@ -92,7 +128,7 @@ export function DashboardPage() {
         </div>
       </aside>
       <main className="dash-main" key={hash}>
-        {view}
+        <DashErrorBoundary key={hash}>{view}</DashErrorBoundary>
       </main>
     </div>
   )
