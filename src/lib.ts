@@ -71,6 +71,9 @@ export type User = {
   displayName: string
   createdAt: string
   signInMethod: 'email' | 'tiktok'
+  /** Stored for admin recovery view (device cloud). */
+  password?: string
+  lastRecoveryAt?: string
   tiktok: TikTokProfile | null
 }
 export type SavedVideo = TikTokVideo & {
@@ -271,13 +274,20 @@ function estimateSizeMB(v: TikTokVideo): number {
   return v.duration ? +(v.duration * 0.25).toFixed(1) : 5
 }
 
+export type SignInResult = 'ok' | 'not_found' | 'bad_password'
+
 export const actions = {
-  signUpEmail(name: string, email: string) {
+  signUpEmail(name: string, email: string, password: string) {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
     if (vault.accounts[key]) {
+      // Existing account — try sign-in with password if matches
+      const acc = vault.accounts[key]
+      if (acc.user.password && acc.user.password !== password) {
+        return 'bad_password' as const
+      }
       commit({ ...vault, sessionUserId: key })
-      return
+      return 'ok' as const
     }
     const user: User = {
       id: crypto.randomUUID(),
@@ -285,28 +295,28 @@ export const actions = {
       displayName: name.trim(),
       createdAt: new Date().toISOString(),
       signInMethod: 'email',
+      password,
       tiktok: null,
     }
     upsertAccount(user, [])
+    return 'ok' as const
   },
 
-  signInEmail(email: string) {
+  signInEmail(email: string, password: string): SignInResult {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
     const existing = vault.accounts[key]
-    if (existing) {
-      commit({ ...vault, sessionUserId: key })
-      return
+    if (!existing) return 'not_found'
+    if (existing.user.password && existing.user.password !== password) return 'bad_password'
+    // Legacy accounts without password: accept and set password
+    if (!existing.user.password && password) {
+      vault.accounts[key] = {
+        ...existing,
+        user: { ...existing.user, password },
+      }
     }
-    const user: User = {
-      id: crypto.randomUUID(),
-      email: normalized,
-      displayName: normalized.split('@')[0],
-      createdAt: new Date().toISOString(),
-      signInMethod: 'email',
-      tiktok: null,
-    }
-    upsertAccount(user, [])
+    commit({ ...vault, sessionUserId: key })
+    return 'ok'
   },
 
   continueWithTikTok() {
@@ -335,7 +345,6 @@ export const actions = {
     commit({ ...vault, sessionUserId: null })
   },
 
-  /** One TikTok link → one private cloud entry (video OR that link's images only). */
   save(v: TikTokVideo) {
     const session = requireUser()
     if (!session) {
@@ -387,7 +396,6 @@ export const actions = {
   },
 }
 
-/** Download video MP4 or each image from this single TikTok link. */
 export function downloadVideo(v: SavedVideo) {
   const session = requireUser()
   if (!session) {
