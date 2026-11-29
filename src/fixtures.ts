@@ -21,9 +21,8 @@ export type TikTokVideo = {
   duration: number
   hue: number
   views: number
-  /** video = MP4 post · images = photo/carousel (1+ images, one TikTok link) */
-  mediaType?: 'video' | 'images'
-  /** Image URLs for this post only — never mixed with other links */
+  /** video = one MP4 · library = multi photos (+ optional video) under one TikTok link */
+  mediaType?: 'video' | 'library' | 'images'
   images?: string[]
   playUrl?: string
   coverUrl?: string
@@ -101,7 +100,6 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Only tiktok.com links can be saved.' }
   }
 
-  // Video or photo carousel: /@user/video/ID or /@user/photo/ID
   const m = url.pathname.match(/@([\w.-]+)\/(?:video|photo)\/(\d+)/)
   if (m) {
     const kind = url.pathname.includes('/photo/') ? 'photo' : 'video'
@@ -147,7 +145,13 @@ export function videoById(id: string): TikTokVideo | undefined {
   return KNOWN_VIDEOS.find((v) => v.videoId === id)
 }
 
+/** Multi photo (or photo+video) post — one folder per TikTok link. */
+export function isLibraryPost(v: Pick<TikTokVideo, 'mediaType' | 'images'>) {
+  if (v.mediaType === 'library' || v.mediaType === 'images') return true
+  return !!(v.images && v.images.length > 0)
+}
+
+/** @deprecated use isLibraryPost */
 export function isImagePost(v: Pick<TikTokVideo, 'mediaType' | 'images' | 'playUrl'>) {
-  if (v.mediaType === 'images') return true
-  return !!(v.images && v.images.length > 0 && !v.playUrl)
+  return isLibraryPost(v)
 }
