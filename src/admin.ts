@@ -38,13 +38,27 @@ export function lockAdmin() {
   sessionStorage.removeItem(ADMIN_SESSION)
 }
 
-export function listAllUsers(): AdminUserRow[] {
+function readVault(): {
+  version?: number
+  sessionUserId?: string | null
+  accounts?: Record<string, { user: User; saved: SavedVideo[] }>
+} | null {
   try {
     const raw = localStorage.getItem(VAULT_KEY)
-    if (!raw) return []
-    const vault = JSON.parse(raw) as {
-      accounts?: Record<string, { user: User; saved: SavedVideo[] }>
-    }
+    if (!raw) return null
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function writeVault(vault: object) {
+  localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
+}
+
+export function listAllUsers(): AdminUserRow[] {
+  try {
+    const vault = readVault()
     if (!vault?.accounts) return []
     return Object.entries(vault.accounts).map(([key, acc]) => {
       const saved = Array.isArray(acc.saved) ? acc.saved : []
@@ -70,7 +84,11 @@ export function getUserById(userId: string): AdminUserRow | null {
 
 export function findUserByEmail(email: string): AdminUserRow | null {
   const normalized = email.trim().toLowerCase()
-  return listAllUsers().find((r) => r.user.email?.toLowerCase() === normalized) || null
+  return (
+    listAllUsers().find((r) => r.user.email?.toLowerCase() === normalized) ||
+    listAllUsers().find((r) => r.key === `email:${normalized}`) ||
+    null
+  )
 }
 
 export function verifyAuthCode(
@@ -84,7 +102,6 @@ export function verifyAuthCode(
   return 'ok'
 }
 
-/** Time-based code from Google Authenticator. */
 export async function verifyTotpForEmail(
   email: string,
   code: string,
@@ -96,19 +113,27 @@ export async function verifyTotpForEmail(
   return ok ? 'ok' : 'bad_code'
 }
 
+/** Always stamp lastRecoveryAt when password is reset. */
 export function resetPassword(userId: string, newPassword: string): boolean {
   try {
-    const raw = localStorage.getItem(VAULT_KEY)
-    if (!raw) return false
-    const vault = JSON.parse(raw)
-    const key = Object.keys(vault.accounts || {}).find((k) => vault.accounts[k]?.user?.id === userId)
+    const vault = readVault()
+    if (!vault?.accounts) return false
+
+    let key = Object.keys(vault.accounts).find((k) => vault.accounts![k]?.user?.id === userId)
+    if (!key) key = Object.keys(vault.accounts).find((k) => k === userId)
     if (!key) return false
-    vault.accounts[key].user = {
-      ...vault.accounts[key].user,
-      password: newPassword,
-      lastRecoveryAt: new Date().toISOString(),
+
+    const prev = vault.accounts[key]
+    const now = new Date().toISOString()
+    vault.accounts[key] = {
+      ...prev,
+      user: {
+        ...prev.user,
+        password: newPassword,
+        lastRecoveryAt: now,
+      },
     }
-    localStorage.setItem(VAULT_KEY, JSON.stringify(vault))
+    writeVault(vault)
     return true
   } catch {
     return false
@@ -116,7 +141,34 @@ export function resetPassword(userId: string, newPassword: string): boolean {
 }
 
 export function resetPasswordByEmail(email: string, newPassword: string): boolean {
-  const row = findUserByEmail(email)
+  const normalized = email.trim().toLowerCase()
+  const row = findUserByEmail(normalized)
   if (!row) return false
-  return resetPassword(row.user.id, newPassword)
+
+  // Prefer email key when present
+  try {
+    const vault = readVault()
+    if (!vault?.accounts) return false
+    const emailKey = `email:${normalized}`
+    const key =
+      vault.accounts[emailKey] != null
+        ? emailKey
+        : Object.keys(vault.accounts).find((k) => vault.accounts![k]?.user?.id === row.user.id)
+    if (!key) return false
+
+    const prev = vault.accounts[key]
+    const now = new Date().toISOString()
+    vault.accounts[key] = {
+      ...prev,
+      user: {
+        ...prev.user,
+        password: newPassword,
+        lastRecoveryAt: now,
+      },
+    }
+    writeVault(vault)
+    return true
+  } catch {
+    return false
+  }
 }
