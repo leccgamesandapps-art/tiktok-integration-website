@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=980" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10,30 +10,11 @@
     <title>Dashboard — Keepclip</title>
     <meta name="description" content="Keepclip saves TikTok videos to your own cloud archive — they stay watchable and downloadable even if the original is deleted." />
     <script>
-      (function () {
-        try {
-          if (/\btiktok=/.test(location.search)) return;
-          if (sessionStorage.getItem('kc.redirecting') === '1') return;
-          var v3 = localStorage.getItem('keepclip.cloud.v3');
-          if (v3) {
-            var vault = JSON.parse(v3);
-            if (vault && vault.sessionUserId && vault.accounts && vault.accounts[vault.sessionUserId]) {
-              return; // logged in — stay
-            }
-          }
-          sessionStorage.setItem('kc.redirecting', '1');
-          setTimeout(function () {
-            try {
-              sessionStorage.removeItem('kc.redirecting');
-            } catch (e) {}
-          }, 1500);
-          location.replace('/start#signin');
-        } catch (e) {}
-      })();
+      // keep session across SPA navigations
     </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/entry-dashboard.tsx"></script>
+    <script type="module" src="/src/entry-dash.tsx"></script>
   </body>
 </html>
