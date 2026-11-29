@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { IconArchive, IconBack, IconBookmark, IconCheck, IconExternal } from '../../components/Icons'
 import { Poster } from '../../components/Poster'
 import { toast } from '../../components/Toast'
-import { lookupTikTokVideo, parseTikTokLink, type TikTokVideo } from '../../fixtures'
+import { isImagePost, lookupTikTokVideo, parseTikTokLink, type TikTokVideo } from '../../fixtures'
 import { actions, fmtCount, fmtDateTime, go, openTikTok, savedHash, useStore } from '../../lib'
 
 const PENDING_KEY = 'keepclip.pendingLink'
@@ -21,7 +21,6 @@ export function LinkView() {
     e.preventDefault()
     const p = parseTikTokLink(value)
     if (!p.ok) return setErr(p.reason)
-    // Store raw link, use clean hash (no full URL in hash — that breaks routing)
     sessionStorage.setItem(PENDING_KEY, p.link)
     go('link_tiktoklink')
   }
@@ -30,7 +29,10 @@ export function LinkView() {
     <section className="view rise">
       <p className="kicker">Link</p>
       <h1 className="view-title">Paste a TikTok link</h1>
-      <p className="muted">In TikTok, tap Share → Copy link, then paste it here. The video will be saved to your Keepclip cloud library.</p>
+      <p className="muted">
+        Share → Copy link from TikTok. Works for <strong>videos</strong> and <strong>photo posts</strong>. Each link is
+        saved as its own cloud entry (images from one post stay together; different links stay separate).
+      </p>
       <form className={`linkbar ${err ? 'has-error' : ''}`} onSubmit={submit}>
         <input
           autoFocus
@@ -39,11 +41,13 @@ export function LinkView() {
             setValue(e.target.value)
             setErr('')
           }}
-          placeholder="https://www.tiktok.com/@creator/video/…"
+          placeholder="https://www.tiktok.com/@creator/video/… or /photo/…"
           aria-label="TikTok link"
           inputMode="url"
         />
-        <button type="submit" className="btn btn-accent">Enter</button>
+        <button type="submit" className="btn btn-accent">
+          Enter
+        </button>
       </form>
       {err && <p className="field-error">{err}</p>}
       <div className="examples">
@@ -58,16 +62,14 @@ export function LinkView() {
   )
 }
 
-/** dashboard#link_tiktoklink — details after paste */
 export function LinkResultView({ link: linkFromHash }: { link: string }) {
   const { saved } = useStore()
   const [video, setVideo] = useState<TikTokVideo | null>(null)
   const [err, setErr] = useState('')
+  const [imgIndex, setImgIndex] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-
-    // Prefer sessionStorage (stable). Fall back to hash payload if present.
     const fromStore = sessionStorage.getItem(PENDING_KEY)
     let link = fromStore || ''
     if (!link && linkFromHash && linkFromHash !== 'tiktoklink') {
@@ -77,14 +79,13 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
         link = linkFromHash
       }
     }
-
     if (!link) {
       setErr('No TikTok link found. Paste a link first.')
       return
     }
-
     setVideo(null)
     setErr('')
+    setImgIndex(0)
     lookupTikTokVideo(link)
       .then((v) => {
         if (cancelled) return
@@ -94,23 +95,28 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
       .catch((e: Error) => {
         if (!cancelled) setErr(e.message || 'Could not load this TikTok link.')
       })
-
     return () => {
       cancelled = true
     }
   }, [linkFromHash])
 
   const isSaved = video ? saved.find((s) => s.videoId === video.videoId) : undefined
+  const images = video?.images || []
+  const photo = video ? isImagePost(video) : false
 
   return (
     <section className="view rise">
-      <a className="back" href="#link"><IconBack size={16} /> New link</a>
+      <a className="back" href="#link">
+        <IconBack size={16} /> New link
+      </a>
       <p className="kicker">TikTok details</p>
 
       {err ? (
         <div className="empty">
           <p>{err}</p>
-          <a className="btn btn-ink" href="#link">Try another link</a>
+          <a className="btn btn-ink" href="#link">
+            Try another link
+          </a>
         </div>
       ) : !video ? (
         <div className="detail">
@@ -123,13 +129,70 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
         </div>
       ) : (
         <div className="detail">
-          <Poster {...video} />
+          {photo && images.length > 0 ? (
+            <div className="player is-playing">
+              <img
+                src={images[imgIndex] || video.coverUrl}
+                alt={`Photo ${imgIndex + 1} of ${images.length}`}
+                style={{
+                  width: '100%',
+                  borderRadius: 16,
+                  background: '#111',
+                  maxHeight: '70vh',
+                  objectFit: 'contain',
+                }}
+              />
+              {images.length > 1 && (
+                <div className="actions" style={{ marginTop: 8, justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    disabled={imgIndex === 0}
+                    onClick={() => setImgIndex((i) => Math.max(0, i - 1))}
+                  >
+                    Prev
+                  </button>
+                  <span className="mono dim">
+                    {imgIndex + 1} / {images.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    disabled={imgIndex >= images.length - 1}
+                    onClick={() => setImgIndex((i) => Math.min(images.length - 1, i + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Poster {...video} />
+          )}
           <div className="detail-info">
             <dl className="facts">
-              <div><dt>Caption</dt><dd className="caption">{video.caption}</dd></div>
-              <div><dt>Username</dt><dd>@{video.username} <span className="dim">· {video.authorName}</span></dd></div>
-              <div><dt>Published</dt><dd>{fmtDateTime(video.publishedAt)}</dd></div>
-              <div><dt>Views</dt><dd>{fmtCount(video.views)}</dd></div>
+              <div>
+                <dt>Type</dt>
+                <dd>{photo ? `Photos · ${images.length} image${images.length === 1 ? '' : 's'}` : 'Video'}</dd>
+              </div>
+              <div>
+                <dt>Caption</dt>
+                <dd className="caption">{video.caption}</dd>
+              </div>
+              <div>
+                <dt>Username</dt>
+                <dd>
+                  @{video.username} <span className="dim">· {video.authorName}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Published</dt>
+                <dd>{fmtDateTime(video.publishedAt)}</dd>
+              </div>
+              <div>
+                <dt>Views</dt>
+                <dd>{fmtCount(video.views)}</dd>
+              </div>
             </dl>
             <div className="actions">
               {isSaved ? (
@@ -142,24 +205,19 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                   className="btn btn-accent"
                   onClick={() => {
                     actions.save(video)
-                    toast('Saved to your Keepclip cloud')
-                    // Stay on page so Saved button appears; user can open detail
+                    toast(photo ? 'Photos saved to your cloud (this link only)' : 'Saved to your Keepclip cloud')
                   }}
                 >
                   <IconBookmark /> Save
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => openTikTok(video.link)}
-              >
+              <button type="button" className="btn btn-ghost" onClick={() => openTikTok(video.link)}>
                 <IconExternal /> View on TikTok
               </button>
             </div>
             {isSaved && (
               <a className="textlink" href="#saved">
-                <IconArchive size={14} /> Go to all saved videos
+                <IconArchive size={14} /> Go to all saved
               </a>
             )}
           </div>
