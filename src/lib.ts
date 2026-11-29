@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DEMO_TIKTOK_PROFILE, isLibraryPost, type TikTokProfile, type TikTokVideo } from './fixtures'
+import { generateTotpSecret, verifyTotp } from './totp'
 
 export function useHash() {
   const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
@@ -81,7 +82,11 @@ export type User = {
   createdAt: string
   signInMethod: 'email' | 'tiktok'
   password?: string
+  /** Static backup recovery code */
   authCode?: string
+  /** TOTP secret (base32) for Google Authenticator */
+  totpSecret?: string
+  totpEnabled?: boolean
   lastRecoveryAt?: string
   tiktok: TikTokProfile | null
 }
@@ -287,6 +292,9 @@ function estimateSizeMB(v: TikTokVideo): number {
 export type SignInResult = 'ok' | 'not_found' | 'bad_password'
 export type SignUpResult = 'ok' | 'bad_password' | { ok: true; authCode: string }
 
+/** Pending secret while user scans QR — not enabled until verify. */
+let pendingTotpSecret: string | null = null
+
 export const actions = {
   signUpEmail(name: string, email: string, password: string): SignUpResult {
     const normalized = email.trim().toLowerCase()
@@ -329,13 +337,60 @@ export const actions = {
     return 'ok'
   },
 
-  /** Create or rotate Authorization code (2FA / recovery). */
   regenerateAuthCode(): string | null {
     const session = requireUser()
     if (!session) return null
     const code = generateAuthCode()
     upsertAccount({ ...session.acc.user, authCode: code }, session.acc.saved)
     return code
+  },
+
+  /** Step 1: create secret for QR / key. Not active until confirmTotp. */
+  beginTotpSetup(): string | null {
+    const session = requireUser()
+    if (!session) return null
+    pendingTotpSecret = generateTotpSecret()
+    return pendingTotpSecret
+  },
+
+  getPendingTotpSecret(): string | null {
+    return pendingTotpSecret
+  },
+
+  /** Step 2: user enters 6-digit code from Authenticator → enable. */
+  async confirmTotp(code: string): Promise<boolean> {
+    const session = requireUser()
+    if (!session || !pendingTotpSecret) return false
+    const ok = await verifyTotp(pendingTotpSecret, code)
+    if (!ok) return false
+    upsertAccount(
+      {
+        ...session.acc.user,
+        totpSecret: pendingTotpSecret,
+        totpEnabled: true,
+      },
+      session.acc.saved,
+    )
+    pendingTotpSecret = null
+    return true
+  },
+
+  disableTotp() {
+    const session = requireUser()
+    if (!session) return
+    pendingTotpSecret = null
+    upsertAccount(
+      {
+        ...session.acc.user,
+        totpSecret: undefined,
+        totpEnabled: false,
+      },
+      session.acc.saved,
+    )
+  },
+
+  cancelTotpSetup() {
+    pendingTotpSecret = null
   },
 
   continueWithTikTok() {
