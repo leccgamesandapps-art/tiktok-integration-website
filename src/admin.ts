@@ -1,10 +1,9 @@
 import { isLibraryPost } from './fixtures'
 import type { SavedVideo, User } from './lib'
+import { verifyTotp } from './totp'
 
 export const ADMIN_ID = 'keepclip-admin'
 export const ADMIN_PASSWORD = 'KeepclipAdmin2026'
-
-/** Email recovery codes are not live until real SMTP is wired. */
 export const EMAIL_RECOVERY_AVAILABLE = false
 
 const ADMIN_SESSION = 'keepclip.admin.session'
@@ -74,7 +73,6 @@ export function findUserByEmail(email: string): AdminUserRow | null {
   return listAllUsers().find((r) => r.user.email?.toLowerCase() === normalized) || null
 }
 
-/** Verify permanent authorization code (forgot password). */
 export function verifyAuthCode(
   email: string,
   authCode: string,
@@ -84,6 +82,18 @@ export function verifyAuthCode(
   if (!row.user.authCode) return 'no_code'
   if (row.user.authCode.toUpperCase() !== authCode.trim().toUpperCase()) return 'bad_code'
   return 'ok'
+}
+
+/** Time-based code from Google Authenticator. */
+export async function verifyTotpForEmail(
+  email: string,
+  code: string,
+): Promise<'ok' | 'not_found' | 'bad_code' | 'not_enabled'> {
+  const row = findUserByEmail(email)
+  if (!row) return 'not_found'
+  if (!row.user.totpEnabled || !row.user.totpSecret) return 'not_enabled'
+  const ok = await verifyTotp(row.user.totpSecret, code)
+  return ok ? 'ok' : 'bad_code'
 }
 
 export function resetPassword(userId: string, newPassword: string): boolean {
