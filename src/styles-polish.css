@@ -35,7 +35,6 @@ body {
   position: relative;
 }
 
-/* Brand */
 .logo-mark {
   background: linear-gradient(145deg, #1a1714, var(--ink));
   box-shadow: 0 8px 20px -10px rgba(15, 13, 11, 0.55);
@@ -45,7 +44,6 @@ body {
   box-shadow: 0 0 0 2px var(--paper);
 }
 
-/* Buttons */
 .btn {
   border-radius: 999px;
   font-weight: 650;
@@ -89,7 +87,6 @@ body {
   border-color: color-mix(in srgb, var(--warn) 70%, transparent);
 }
 
-/* Surfaces */
 .panel,
 .glass,
 .auth-card,
@@ -140,7 +137,6 @@ body {
   padding: 8px;
 }
 
-/* Landing */
 .topbar {
   padding: 20px clamp(18px, 4vw, 56px);
   position: sticky;
@@ -195,7 +191,6 @@ body {
   letter-spacing: -0.03em;
 }
 
-/* Dashboard shell */
 .dash {
   grid-template-columns: 260px 1fr;
 }
@@ -241,7 +236,6 @@ body {
   box-shadow: var(--shadow-lg);
 }
 
-/* Library list */
 .lib-item {
   background: var(--card);
   border: 1px solid var(--rule);
@@ -255,7 +249,6 @@ body {
   box-shadow: var(--shadow-lg);
 }
 
-/* Settings */
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -263,7 +256,6 @@ body {
   margin-top: 20px;
 }
 
-/* Facts rows: email / name always fit (wrap long, stay tidy short) */
 .facts {
   width: 100%;
   min-width: 0;
@@ -295,18 +287,32 @@ body {
   min-width: 0;
 }
 
-@media (max-width: 480px) {
-  .facts div,
-  .panel .facts div {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-  .facts dt {
-    padding-top: 0;
-  }
+/* Stacked settings: EMAIL on its own line, full width */
+.facts-stack div {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 4px !important;
+  padding: 14px 0;
+}
+.facts-stack dt {
+  padding-top: 0;
+  font-size: 0.7rem;
+}
+.facts-stack dd {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.45;
+}
+.facts-stack .email-value {
+  font-size: 0.98rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-/* Modal */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -368,7 +374,6 @@ body {
   box-shadow: 0 1px 5px rgba(15, 13, 11, 0.12);
 }
 
-/* Admin */
 .admin-page {
   min-height: 100vh;
 }
@@ -514,13 +519,11 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Player */
 .player video,
 .player img {
   box-shadow: var(--shadow);
 }
 
-/* Start split */
 .start-side {
   background: linear-gradient(165deg, #1c1916 0%, #0f0d0b 55%, #1a1210 100%);
 }
