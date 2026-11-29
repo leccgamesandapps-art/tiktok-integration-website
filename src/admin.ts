@@ -1,6 +1,7 @@
 import { isLibraryPost } from './fixtures'
 import type { SavedVideo, User } from './lib'
 import { verifyTotp } from './totp'
+import { hashPassword, packPassword } from './crypto'
 
 export const ADMIN_ID = 'keepclip-admin'
 export const ADMIN_PASSWORD = 'KeepclipAdmin2026'
@@ -113,8 +114,7 @@ export async function verifyTotpForEmail(
   return ok ? 'ok' : 'bad_code'
 }
 
-/** Always stamp lastRecoveryAt when password is reset. */
-export function resetPassword(userId: string, newPassword: string): boolean {
+export async function resetPassword(userId: string, newPassword: string): Promise<boolean> {
   try {
     const vault = readVault()
     if (!vault?.accounts) return false
@@ -125,11 +125,12 @@ export function resetPassword(userId: string, newPassword: string): boolean {
 
     const prev = vault.accounts[key]
     const now = new Date().toISOString()
+    const { hash, salt } = await hashPassword(newPassword)
     vault.accounts[key] = {
       ...prev,
       user: {
         ...prev.user,
-        password: newPassword,
+        password: packPassword(hash, salt),
         lastRecoveryAt: now,
       },
     }
@@ -140,12 +141,11 @@ export function resetPassword(userId: string, newPassword: string): boolean {
   }
 }
 
-export function resetPasswordByEmail(email: string, newPassword: string): boolean {
+export async function resetPasswordByEmail(email: string, newPassword: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase()
   const row = findUserByEmail(normalized)
   if (!row) return false
 
-  // Prefer email key when present
   try {
     const vault = readVault()
     if (!vault?.accounts) return false
@@ -158,11 +158,12 @@ export function resetPasswordByEmail(email: string, newPassword: string): boolea
 
     const prev = vault.accounts[key]
     const now = new Date().toISOString()
+    const { hash, salt } = await hashPassword(newPassword)
     vault.accounts[key] = {
       ...prev,
       user: {
         ...prev.user,
-        password: newPassword,
+        password: packPassword(hash, salt),
         lastRecoveryAt: now,
       },
     }
