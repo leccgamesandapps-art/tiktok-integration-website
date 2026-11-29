@@ -1,9 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  EMAIL_RECOVERY_AVAILABLE,
-  findUserByEmail,
   resetPasswordByEmail,
   verifyAuthCode,
+  verifyTotpForEmail,
 } from '../admin'
 import { Logo } from '../components/Brand'
 import { IconArrow, IconBack, IconCheck, IconNote } from '../components/Icons'
@@ -193,9 +192,10 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
         )}
       </p>
 
-      <Modal open={!!authReveal} onClose={() => {}} title="Save your Authorization code">
+      <Modal open={!!authReveal} onClose={() => {}} title="Save your backup Authorization code">
         <p className="muted">
-          Write this code down. You need it if you forget your password. Email recovery is not available yet.
+          Write this down or store it in a password manager. You can also connect Google Authenticator later in Settings →
+          2FA.
         </p>
         <p className="mono" style={{ fontSize: '1.4rem', letterSpacing: '0.12em', textAlign: 'center' }}>
           {authReveal}
@@ -217,45 +217,66 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
   )
 }
 
-/** Two methods: Email code (unavailable) + Authorization code (active). */
 function RecoveryFlow() {
-  const [method, setMethod] = useState<'auth' | 'email'>('auth')
+  const [method, setMethod] = useState<'totp' | 'backup' | 'email'>('totp')
   const [email, setEmail] = useState('')
-  const [authCode, setAuthCode] = useState('')
+  const [code, setCode] = useState('')
   const [newPw, setNewPw] = useState('')
   const [err, setErr] = useState('')
   const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
 
-  const submitAuth = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
     setErr('')
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       setErr('Enter the email on your account.')
       return
     }
-    if (authCode.trim().length < 6) {
-      setErr('Enter your Authorization code from signup.')
-      return
-    }
     if (newPw.length < 8) {
       setErr('New password must be at least 8 characters.')
       return
     }
-    const v = verifyAuthCode(email, authCode)
-    if (v === 'not_found') {
-      setErr('No account for this email on this device.')
+    setBusy(true)
+
+    if (method === 'totp') {
+      const v = await verifyTotpForEmail(email, code)
+      setBusy(false)
+      if (v === 'not_found') {
+        setErr('No account for this email on this device.')
+        return
+      }
+      if (v === 'not_enabled') {
+        setErr('Authenticator is not connected. Use backup code, or connect 2FA in Settings after login.')
+        return
+      }
+      if (v === 'bad_code') {
+        setErr('Wrong or expired authenticator code. Wait for a new 6-digit code.')
+        return
+      }
+    } else if (method === 'backup') {
+      const v = verifyAuthCode(email, code)
+      setBusy(false)
+      if (v === 'not_found') {
+        setErr('No account for this email on this device.')
+        return
+      }
+      if (v === 'no_code') {
+        setErr('No backup code on this account.')
+        return
+      }
+      if (v === 'bad_code') {
+        setErr('Wrong backup Authorization code.')
+        return
+      }
+    } else {
+      setBusy(false)
+      setErr('Email recovery is unavailable.')
       return
     }
-    if (v === 'no_code') {
-      setErr('This account has no Authorization code. Sign up again or contact admin.')
-      return
-    }
-    if (v === 'bad_code') {
-      setErr('Wrong Authorization code.')
-      return
-    }
+
     if (!resetPasswordByEmail(email, newPw)) {
-      setErr('Could not update password. Try again.')
+      setErr('Could not update password.')
       return
     }
     setDone(true)
@@ -267,11 +288,14 @@ function RecoveryFlow() {
         <IconBack size={16} /> Back
       </button>
       <h1>Account recovery</h1>
-      <p className="muted">Choose a recovery method (like 2-step auth).</p>
+      <p className="muted">Use authenticator (time-based) or your backup code.</p>
 
-      <div className="seg" role="group" style={{ marginBottom: 16 }}>
-        <button type="button" className={method === 'auth' ? 'on' : ''} onClick={() => setMethod('auth')}>
-          Authorization code
+      <div className="seg" role="group" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+        <button type="button" className={method === 'totp' ? 'on' : ''} onClick={() => setMethod('totp')}>
+          Authenticator
+        </button>
+        <button type="button" className={method === 'backup' ? 'on' : ''} onClick={() => setMethod('backup')}>
+          Backup code
         </button>
         <button type="button" className={method === 'email' ? 'on' : ''} onClick={() => setMethod('email')}>
           Email code
@@ -280,10 +304,9 @@ function RecoveryFlow() {
 
       {method === 'email' && (
         <div className="panel" style={{ marginBottom: 12 }}>
-          <p className="badge badge-warn">Unavailable</p>
-          <p className="muted">
-            Email recovery codes are turned off until real mail (e.g. recovery sender) is connected before release.
-            Use <strong>Authorization code</strong> instead.
+          <span className="badge badge-warn">Unavailable</span>
+          <p className="muted" style={{ marginTop: 8 }}>
+            Email codes are closed until real mail is connected before release.
           </p>
           <button type="button" className="btn btn-ink btn-block" disabled>
             Send email code — unavailable
@@ -291,8 +314,8 @@ function RecoveryFlow() {
         </div>
       )}
 
-      {method === 'auth' && !done && (
-        <form onSubmit={submitAuth} noValidate>
+      {method !== 'email' && !done && (
+        <form onSubmit={submit} noValidate>
           <Field label="Email">
             <input
               type="email"
@@ -303,11 +326,14 @@ function RecoveryFlow() {
               autoFocus
             />
           </Field>
-          <Field label="Authorization code">
+          <Field label={method === 'totp' ? 'Authenticator code (6 digits)' : 'Backup Authorization code'}>
             <input
-              value={authCode}
-              onChange={(e) => setAuthCode(e.target.value.toUpperCase())}
-              placeholder="8-character code from signup"
+              value={code}
+              onChange={(e) =>
+                setCode(method === 'totp' ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value.toUpperCase())
+              }
+              placeholder={method === 'totp' ? '000000' : '8-character code'}
+              inputMode={method === 'totp' ? 'numeric' : 'text'}
               autoComplete="one-time-code"
               className="mono"
             />
@@ -322,12 +348,9 @@ function RecoveryFlow() {
             />
           </Field>
           {err && <p className="field-error">{err}</p>}
-          <button className="btn btn-ink btn-block" type="submit">
-            Verify & set password
+          <button className="btn btn-ink btn-block" type="submit" disabled={busy}>
+            {busy ? 'Verifying…' : 'Verify & set password'}
           </button>
-          <p className="fine">
-            Your Authorization code was shown once when you created the account. Check notes or admin if you lost it.
-          </p>
         </form>
       )}
 
