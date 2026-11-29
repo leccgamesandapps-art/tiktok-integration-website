@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+import './styles-polish.css'
 import { AdminPage } from './views/AdminPage'
 import { ToastHost } from './components/Toast'
 
