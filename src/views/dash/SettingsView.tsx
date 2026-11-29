@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { Avatar } from '../../components/Brand'
 import { IconLogout } from '../../components/Icons'
+import { toast } from '../../components/Toast'
 import { actions, fmtCount, fmtDate, useStore } from '../../lib'
 import { ConnectButton } from './HomeView'
 
 export function SettingsView() {
   const { user, saved } = useStore()
+  const [showCode, setShowCode] = useState(false)
   if (!user) return null
   const t = user.tiktok
   const totalMB = saved.reduce((n, v) => n + v.sizeMB, 0)
@@ -31,10 +34,6 @@ export function SettingsView() {
               <dd>{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</dd>
             </div>
             <div>
-              <dt>Authorization code</dt>
-              <dd className="mono">{user.authCode || '(not set — sign up again to get one)'}</dd>
-            </div>
-            <div>
               <dt>Member since</dt>
               <dd>{fmtDate(user.createdAt)}</dd>
             </div>
@@ -45,10 +44,6 @@ export function SettingsView() {
               </dd>
             </div>
           </dl>
-          <p className="fine">
-            Keep your Authorization code private. Use it on Recovery if you forget your password. Email codes are
-            unavailable until release.
-          </p>
         </div>
 
         <div className="panel">
@@ -90,12 +85,97 @@ export function SettingsView() {
         </div>
       </div>
 
+      {/* 2FA / recovery methods */}
+      <div className="panel" style={{ marginTop: 16 }}>
+        <h2>2FA · recovery methods</h2>
+        <p className="muted" style={{ marginBottom: 12 }}>
+          Two ways to protect account recovery — like authenticator apps. Email is closed for now so we don’t pile up
+          unresolved issues before release.
+        </p>
+
+        <div className="settings-grid">
+          <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: '1rem' }}>Email code</h2>
+              <span className="badge badge-warn">Unavailable</span>
+            </div>
+            <p className="muted" style={{ marginTop: 8 }}>
+              Send a one-time code to your inbox. <strong>Closed</strong> until real email sending is ready — avoids
+              broken recovery tickets before release.
+            </p>
+            <button type="button" className="btn btn-ghost btn-block" disabled>
+              Enable email 2FA — unavailable
+            </button>
+          </div>
+
+          <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: '1rem' }}>Authorization code</h2>
+              <span className="badge">Available</span>
+            </div>
+            <p className="muted" style={{ marginTop: 8 }}>
+              Permanent code for forgot-password. Store it in <strong>Google Authenticator</strong>, a password manager,
+              or notes — same idea as a backup code.
+            </p>
+            {user.authCode ? (
+              <>
+                <p className="mono" style={{ letterSpacing: '0.14em', fontSize: '1.25rem', margin: '12px 0' }}>
+                  {showCode ? user.authCode : '••••••••'}
+                </p>
+                <div className="actions" style={{ flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowCode((s) => !s)}>
+                    {showCode ? 'Hide' : 'Show'} code
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ink"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(user.authCode || '')
+                      toast('Authorization code copied')
+                    }}
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      if (!confirm('Generate a new Authorization code? The old one will stop working for recovery.')) return
+                      const next = actions.regenerateAuthCode()
+                      if (next) {
+                        setShowCode(true)
+                        toast('New Authorization code created')
+                      }
+                    }}
+                  >
+                    Regenerate
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ink btn-block"
+                onClick={() => {
+                  const next = actions.regenerateAuthCode()
+                  if (next) {
+                    setShowCode(true)
+                    toast('Authorization code created')
+                  }
+                }}
+              >
+                Create Authorization code
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className="panel logout-panel">
         <div>
           <h2>Log out</h2>
           <p className="muted">
-            Your files stay in <strong>your</strong> private Keepclip cloud on this device. Other accounts on this phone
-            cannot see them.
+            Your files stay in <strong>your</strong> private Keepclip cloud on this device.
           </p>
         </div>
         <button
