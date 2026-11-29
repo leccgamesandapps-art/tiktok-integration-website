@@ -14,11 +14,5 @@
     { "source": "/safety", "destination": "/safety/index.html" },
     { "source": "/safety/", "destination": "/safety/index.html" },
     { "source": "/index", "destination": "/index.html" }
-  ],
-  "redirects": [
-    { "source": "/start.html", "destination": "/start", "permanent": true },
-    { "source": "/dashboard.html", "destination": "/dashboard", "permanent": true },
-    { "source": "/admin.html", "destination": "/admin", "permanent": true },
-    { "source": "/index.html", "destination": "/", "permanent": true }
   ]
 }
