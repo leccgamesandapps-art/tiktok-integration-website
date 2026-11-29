@@ -65,7 +65,6 @@ export function openTikTok(link: string) {
   window.open(link, '_blank', 'noopener,noreferrer')
 }
 
-/** 8-char authorization code for forgot-password (not email). */
 export function generateAuthCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let out = ''
@@ -82,7 +81,6 @@ export type User = {
   createdAt: string
   signInMethod: 'email' | 'tiktok'
   password?: string
-  /** Permanent recovery code shown once at signup */
   authCode?: string
   lastRecoveryAt?: string
   tiktok: TikTokProfile | null
@@ -331,6 +329,15 @@ export const actions = {
     return 'ok'
   },
 
+  /** Create or rotate Authorization code (2FA / recovery). */
+  regenerateAuthCode(): string | null {
+    const session = requireUser()
+    if (!session) return null
+    const code = generateAuthCode()
+    upsertAccount({ ...session.acc.user, authCode: code }, session.acc.saved)
+    return code
+  },
+
   continueWithTikTok() {
     const p = connectedProfile()
     const user: User = {
@@ -419,7 +426,6 @@ function triggerDownload(src: string, filename: string) {
   document.body.removeChild(a)
 }
 
-/** Download whole item, or selected library file indexes (photos + optional video). */
 export function downloadVideo(v: SavedVideo, selected?: { photos?: number[]; video?: boolean }) {
   const session = requireUser()
   if (!session) {
