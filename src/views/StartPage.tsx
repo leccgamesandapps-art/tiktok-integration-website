@@ -22,7 +22,6 @@ export function StartPage() {
     hash === 'signin_usingTiktok' ||
     hash === 'connect_TiktokSandbox'
 
-  // Only soft-redirect once; HTML already handles logged-in → dashboard
   useEffect(() => {
     if (!user || isTikTok || isRecovery) return
     if (sessionStorage.getItem('kc.redirecting') === '1') return
@@ -92,7 +91,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
   const [authReveal, setAuthReveal] = useState<string | null>(null)
   const up = mode === 'signup'
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
     const next: Record<string, string> = {}
     if (up && name.trim().length < 2) next.name = 'Tell us what to call you.'
@@ -101,9 +100,9 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
     setErr(next)
     if (Object.keys(next).length) return
     setBusy(true)
-    setTimeout(() => {
+    try {
       if (up) {
-        const r = actions.signUpEmail(name.trim(), email.trim(), pw)
+        const r = await actions.signUpEmail(name.trim(), email.trim(), pw)
         if (r === 'bad_password') {
           setErr({ pw: 'This email already has an account with a different password.' })
           setBusy(false)
@@ -115,7 +114,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
           return
         }
       } else {
-        const r = actions.signInEmail(email.trim(), pw)
+        const r = await actions.signInEmail(email.trim(), pw)
         if (r === 'not_found') {
           setErr({ email: 'No account for this email. Sign up first.' })
           setBusy(false)
@@ -128,7 +127,10 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
         }
       }
       location.href = '/dashboard#home'
-    }, 400)
+    } catch {
+      setErr({ pw: 'Something went wrong. Try again.' })
+      setBusy(false)
+    }
   }
 
   return (
@@ -249,31 +251,35 @@ function RecoveryFlow() {
 
     if (method === 'totp') {
       const v = await verifyTotpForEmail(email, code)
-      setBusy(false)
       if (v === 'not_found') {
+        setBusy(false)
         setErr('No account for this email on this device.')
         return
       }
       if (v === 'not_enabled') {
+        setBusy(false)
         setErr('Authenticator is not connected. Use backup code, or connect 2FA in Settings after login.')
         return
       }
       if (v === 'bad_code') {
+        setBusy(false)
         setErr('Wrong or expired authenticator code. Wait for a new 6-digit code.')
         return
       }
     } else if (method === 'backup') {
       const v = verifyAuthCode(email, code)
-      setBusy(false)
       if (v === 'not_found') {
+        setBusy(false)
         setErr('No account for this email on this device.')
         return
       }
       if (v === 'no_code') {
+        setBusy(false)
         setErr('No backup code on this account.')
         return
       }
       if (v === 'bad_code') {
+        setBusy(false)
         setErr('Wrong backup Authorization code.')
         return
       }
@@ -283,7 +289,9 @@ function RecoveryFlow() {
       return
     }
 
-    if (!resetPasswordByEmail(email, newPw)) {
+    const ok = await resetPasswordByEmail(email, newPw)
+    setBusy(false)
+    if (!ok) {
       setErr('Could not update password.')
       return
     }
