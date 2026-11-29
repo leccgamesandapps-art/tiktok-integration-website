@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  getRecoveryForUser,
-  isRecoveryExpired,
-  resetPassword,
-  startRecovery,
-  verifyRecoveryCode,
+  EMAIL_RECOVERY_AVAILABLE,
+  findUserByEmail,
+  resetPasswordByEmail,
+  verifyAuthCode,
 } from '../admin'
 import { Logo } from '../components/Brand'
 import { IconArrow, IconBack, IconCheck, IconNote } from '../components/Icons'
@@ -66,7 +65,7 @@ export function StartPage() {
 
       <main className="start-main">
         {isRecovery ? (
-          <RecoveryFlow hash={hash} />
+          <RecoveryFlow />
         ) : isTikTok ? (
           <TikTokConsent mode={mode} sandbox={isSandbox} />
         ) : (
@@ -83,6 +82,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
   const [pw, setPw] = useState('')
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const [authReveal, setAuthReveal] = useState<string | null>(null)
   const up = mode === 'signup'
 
   const submit = (e: FormEvent) => {
@@ -99,6 +99,11 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
         const r = actions.signUpEmail(name.trim(), email.trim(), pw)
         if (r === 'bad_password') {
           setErr({ pw: 'This email already has an account with a different password.' })
+          setBusy(false)
+          return
+        }
+        if (typeof r === 'object' && r.ok && r.authCode) {
+          setAuthReveal(r.authCode)
           setBusy(false)
           return
         }
@@ -175,7 +180,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
         </button>
       </form>
       <p className="fine center">
-        <a href="#recovery">Recovery</a>
+        <a href="#recovery">Forgot password / Recovery</a>
         {' · '}
         {up ? (
           <>
@@ -187,99 +192,108 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
           </>
         )}
       </p>
+
+      <Modal open={!!authReveal} onClose={() => {}} title="Save your Authorization code">
+        <p className="muted">
+          Write this code down. You need it if you forget your password. Email recovery is not available yet.
+        </p>
+        <p className="mono" style={{ fontSize: '1.4rem', letterSpacing: '0.12em', textAlign: 'center' }}>
+          {authReveal}
+        </p>
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="btn btn-ink"
+            onClick={() => {
+              setAuthReveal(null)
+              location.href = '/dashboard#home'
+            }}
+          >
+            I saved it — continue
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }
 
-/** start#recovery → recovery#userid → recovery#userid_verify=code */
-function RecoveryFlow({ hash }: { hash: string }) {
+/** Two methods: Email code (unavailable) + Authorization code (active). */
+function RecoveryFlow() {
+  const [method, setMethod] = useState<'auth' | 'email'>('auth')
   const [email, setEmail] = useState('')
-  const [err, setErr] = useState('')
-  const [codeInput, setCodeInput] = useState('')
+  const [authCode, setAuthCode] = useState('')
   const [newPw, setNewPw] = useState('')
-  const [failedOpen, setFailedOpen] = useState(false)
-  const [sentHint, setSentHint] = useState('')
+  const [err, setErr] = useState('')
+  const [done, setDone] = useState(false)
 
-  // recovery#<userId>_verify=<code> or recovery#<userId>
-  const m = hash.match(/^recovery#?(.+)$/) || hash.match(/^recovery_(.+)$/)
-  let userId = ''
-  let codeFromHash = ''
-  const rest = hash.startsWith('recovery') ? hash.slice('recovery'.length).replace(/^[#_]/, '') : ''
-  if (rest.includes('_verify=')) {
-    const [uid, code] = rest.split('_verify=')
-    userId = uid
-    codeFromHash = code || ''
-  } else if (rest && rest !== 'recovery') {
-    userId = rest
-  }
-
-  // Auto: start#recovery only email form when no userId
-  useEffect(() => {
-    if (hash === 'recovery' || hash === '') return
-  }, [hash])
-
-  const submitEmail = (e: FormEvent) => {
+  const submitAuth = (e: FormEvent) => {
     e.preventDefault()
     setErr('')
     if (!/^\S+@\S+\.\S+$/.test(email)) {
-      setErr('Enter a valid email.')
+      setErr('Enter the email on your account.')
       return
     }
-    const rec = startRecovery(email)
-    if (!rec) {
-      setErr('No Keepclip account found for this email on this device.')
-      return
-    }
-    // Simulate email from recovery@keepclip.help — code shown once for device recovery
-    setSentHint(
-      `Code sent from recovery@keepclip.help (valid 30 min). On this device your code is: ${rec.code}`,
-    )
-    location.hash = `recovery_${rec.userId}`
-  }
-
-  const submitVerify = (e: FormEvent) => {
-    e.preventDefault()
-    const code = codeFromHash || codeInput
-    const result = verifyRecoveryCode(userId, code)
-    if (result === 'timeout' || result === 'missing') {
-      setFailedOpen(true)
-      return
-    }
-    if (result === 'bad') {
-      setErr('Wrong code. Check the email from recovery@keepclip.help.')
+    if (authCode.trim().length < 6) {
+      setErr('Enter your Authorization code from signup.')
       return
     }
     if (newPw.length < 8) {
       setErr('New password must be at least 8 characters.')
       return
     }
-    if (!resetPassword(userId, newPw)) {
-      setFailedOpen(true)
+    const v = verifyAuthCode(email, authCode)
+    if (v === 'not_found') {
+      setErr('No account for this email on this device.')
       return
     }
-    alert('Password updated. Log in with your new password.')
-    location.href = '/start#signin'
+    if (v === 'no_code') {
+      setErr('This account has no Authorization code. Sign up again or contact admin.')
+      return
+    }
+    if (v === 'bad_code') {
+      setErr('Wrong Authorization code.')
+      return
+    }
+    if (!resetPasswordByEmail(email, newPw)) {
+      setErr('Could not update password. Try again.')
+      return
+    }
+    setDone(true)
   }
 
-  // Auto-check expired when landing on verify hash
-  useEffect(() => {
-    if (!userId) return
-    const rec = getRecoveryForUser(userId)
-    if (rec && isRecoveryExpired(rec)) {
-      setFailedOpen(true)
-    }
-  }, [userId, codeFromHash])
+  return (
+    <div className="auth-card rise">
+      <button type="button" className="back" onClick={() => go('signin')}>
+        <IconBack size={16} /> Back
+      </button>
+      <h1>Account recovery</h1>
+      <p className="muted">Choose a recovery method (like 2-step auth).</p>
 
-  if (!userId) {
-    return (
-      <div className="auth-card rise">
-        <button type="button" className="back" onClick={() => go('signin')}>
-          <IconBack size={16} /> Back
+      <div className="seg" role="group" style={{ marginBottom: 16 }}>
+        <button type="button" className={method === 'auth' ? 'on' : ''} onClick={() => setMethod('auth')}>
+          Authorization code
         </button>
-        <h1>Account recovery</h1>
-        <p className="muted">Enter the email on your Keepclip account. We’ll send a code from recovery@keepclip.help.</p>
-        <form onSubmit={submitEmail} noValidate>
-          <Field label="Email" error={err}>
+        <button type="button" className={method === 'email' ? 'on' : ''} onClick={() => setMethod('email')}>
+          Email code
+        </button>
+      </div>
+
+      {method === 'email' && (
+        <div className="panel" style={{ marginBottom: 12 }}>
+          <p className="badge badge-warn">Unavailable</p>
+          <p className="muted">
+            Email recovery codes are turned off until real mail (e.g. recovery sender) is connected before release.
+            Use <strong>Authorization code</strong> instead.
+          </p>
+          <button type="button" className="btn btn-ink btn-block" disabled>
+            Send email code — unavailable
+          </button>
+        </div>
+      )}
+
+      {method === 'auth' && !done && (
+        <form onSubmit={submitAuth} noValidate>
+          <Field label="Email">
             <input
               type="email"
               value={email}
@@ -289,74 +303,42 @@ function RecoveryFlow({ hash }: { hash: string }) {
               autoFocus
             />
           </Field>
-          <button className="btn btn-ink btn-block" type="submit">
-            Send recovery code
-          </button>
-        </form>
-      </div>
-    )
-  }
-
-  const rec = getRecoveryForUser(userId)
-  const expired = rec ? isRecoveryExpired(rec) : true
-
-  return (
-    <div className="auth-card rise">
-      <button type="button" className="back" onClick={() => (location.hash = 'recovery')}>
-        <IconBack size={16} /> Back
-      </button>
-      <h1>Verify recovery</h1>
-      <p className="muted">
-        Enter the 6-digit code from <strong>recovery@keepclip.help</strong>. Codes expire after 30 minutes.
-      </p>
-      {sentHint && <p className="fine">{sentHint}</p>}
-      {rec && !expired && (
-        <p className="mono dim">
-          Expires {new Date(rec.expiresAt).toLocaleTimeString()} · user {userId.slice(0, 8)}…
-        </p>
-      )}
-      <form onSubmit={submitVerify} noValidate>
-        {!codeFromHash && (
-          <Field label="Recovery code" error={err}>
+          <Field label="Authorization code">
             <input
-              value={codeInput}
-              onChange={(e) => setCodeInput(e.target.value)}
-              placeholder="6-digit code"
-              inputMode="numeric"
-              autoFocus
+              value={authCode}
+              onChange={(e) => setAuthCode(e.target.value.toUpperCase())}
+              placeholder="8-character code from signup"
+              autoComplete="one-time-code"
+              className="mono"
             />
           </Field>
-        )}
-        <Field label="New password">
-          <input
-            type="password"
-            value={newPw}
-            onChange={(e) => setNewPw(e.target.value)}
-            placeholder="At least 8 characters"
-            autoComplete="new-password"
-          />
-        </Field>
-        {err && <p className="field-error">{err}</p>}
-        <button className="btn btn-ink btn-block" type="submit" disabled={expired}>
-          Verify & set password
-        </button>
-      </form>
-
-      <Modal open={failedOpen} onClose={() => setFailedOpen(false)} title="Recovery failed">
-        <p className="muted">The verify code timed out or is no longer valid. Please try again.</p>
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-ink"
-            onClick={() => {
-              setFailedOpen(false)
-              location.hash = 'recovery'
-            }}
-          >
-            Try again
+          <Field label="New password">
+            <input
+              type="password"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              placeholder="At least 8 characters"
+              autoComplete="new-password"
+            />
+          </Field>
+          {err && <p className="field-error">{err}</p>}
+          <button className="btn btn-ink btn-block" type="submit">
+            Verify & set password
           </button>
+          <p className="fine">
+            Your Authorization code was shown once when you created the account. Check notes or admin if you lost it.
+          </p>
+        </form>
+      )}
+
+      {done && (
+        <div className="empty">
+          <p>Password updated. You can log in now.</p>
+          <a className="btn btn-ink" href="#signin">
+            Log in
+          </a>
         </div>
-      </Modal>
+      )}
     </div>
   )
 }
