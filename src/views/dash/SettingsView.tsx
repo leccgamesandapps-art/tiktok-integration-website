@@ -64,14 +64,14 @@ export function SettingsView() {
       <div className="settings-grid">
         <div className="panel">
           <h2>Keepclip account</h2>
-          <dl className="facts">
+          <dl className="facts facts-stack">
             <div>
               <dt>Name</dt>
               <dd>{user.displayName}</dd>
             </div>
             <div>
               <dt>Email</dt>
-              <dd>{user.email ?? <span className="dim">Not set — signed up with TikTok</span>}</dd>
+              <dd className="email-value">{user.email ?? <span className="dim">Not set — signed up with TikTok</span>}</dd>
             </div>
             <div>
               <dt>Signs in with</dt>
@@ -96,15 +96,15 @@ export function SettingsView() {
             <>
               <div className="mini-profile">
                 <Avatar name={t.name} hue={t.avatarHue} size={52} />
-                <div>
-                  <strong>{t.name}</strong>
-                  <span className="mono accent">@{t.username}</span>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ wordBreak: 'break-word' }}>{t.name}</strong>
+                  <span className="mono accent" style={{ wordBreak: 'break-all' }}>@{t.username}</span>
                 </div>
               </div>
-              <dl className="facts">
+              <dl className="facts facts-stack">
                 <div>
                   <dt>Description</dt>
-                  <dd>{t.bio}</dd>
+                  <dd>{t.bio || <span className="dim">—</span>}</dd>
                 </div>
                 <div>
                   <dt>Followers</dt>
@@ -133,7 +133,6 @@ export function SettingsView() {
         </p>
 
         <div className="settings-grid">
-          {/* Email — closed */}
           <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Email code</h2>
@@ -147,7 +146,6 @@ export function SettingsView() {
             </button>
           </div>
 
-          {/* TOTP Authenticator */}
           <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Authenticator (TOTP)</h2>
@@ -182,7 +180,6 @@ export function SettingsView() {
             )}
           </div>
 
-          {/* Static backup */}
           <div className="panel" style={{ boxShadow: 'none', border: '1px solid var(--line, #e5e0d8)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h2 style={{ margin: 0, fontSize: '1rem' }}>Backup Authorization code</h2>
@@ -193,7 +190,7 @@ export function SettingsView() {
             </p>
             {user.authCode ? (
               <>
-                <p className="mono" style={{ letterSpacing: '0.14em', fontSize: '1.15rem' }}>
+                <p className="mono" style={{ letterSpacing: '0.14em', fontSize: '1.15rem', overflowWrap: 'anywhere' }}>
                   {showBackup ? user.authCode : '••••••••'}
                 </p>
                 <div className="actions" style={{ flexWrap: 'wrap' }}>
@@ -257,7 +254,6 @@ export function SettingsView() {
         </button>
       </div>
 
-      {/* Setup modal: QR + key + verify */}
       <Modal open={setupOpen && !!secret} onClose={cancelSetup} title="Connect authenticator">
         {secret && (
           <div>
