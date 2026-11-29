@@ -21,6 +21,10 @@ export type TikTokVideo = {
   duration: number
   hue: number
   views: number
+  /** video = MP4 post · images = photo/carousel (1+ images, one TikTok link) */
+  mediaType?: 'video' | 'images'
+  /** Image URLs for this post only — never mixed with other links */
+  images?: string[]
   playUrl?: string
   coverUrl?: string
   downloadUrl?: string
@@ -38,7 +42,6 @@ export const DEMO_TIKTOK_PROFILE: TikTokProfile = {
   connectedAt: '',
 }
 
-/** Display-only samples for the marketing homepage (not real downloads). */
 export const KNOWN_VIDEOS: TikTokVideo[] = [
   {
     videoId: '7301948822150432042',
@@ -50,6 +53,7 @@ export const KNOWN_VIDEOS: TikTokVideo[] = [
     duration: 58,
     hue: 32,
     views: 812400,
+    mediaType: 'video',
   },
   {
     videoId: '7288810046021733662',
@@ -61,6 +65,7 @@ export const KNOWN_VIDEOS: TikTokVideo[] = [
     duration: 74,
     hue: 8,
     views: 2310947,
+    mediaType: 'video',
   },
   {
     videoId: '7312200398817460522',
@@ -72,6 +77,7 @@ export const KNOWN_VIDEOS: TikTokVideo[] = [
     duration: 23,
     hue: 160,
     views: 389112,
+    mediaType: 'video',
   },
 ]
 
@@ -95,17 +101,19 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Only tiktok.com links can be saved.' }
   }
 
+  // Video or photo carousel: /@user/video/ID or /@user/photo/ID
   const m = url.pathname.match(/@([\w.-]+)\/(?:video|photo)\/(\d+)/)
   if (m) {
+    const kind = url.pathname.includes('/photo/') ? 'photo' : 'video'
     return {
       ok: true,
       username: m[1],
       videoId: m[2],
-      link: `https://www.tiktok.com/@${m[1]}/video/${m[2]}`,
+      link: `https://www.tiktok.com/@${m[1]}/${kind}/${m[2]}`,
     }
   }
 
-  const m2 = url.pathname.match(/\/video\/(\d+)/)
+  const m2 = url.pathname.match(/\/(?:video|photo)\/(\d+)/)
   if (m2) {
     return { ok: true, username: null, videoId: m2[1], link: url.toString() }
   }
@@ -114,10 +122,9 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: true, username: null, videoId: null, link: url.toString() }
   }
 
-  return { ok: false, reason: 'Use a video link, like tiktok.com/@user/video/123…' }
+  return { ok: false, reason: 'Use a TikTok video or photo link.' }
 }
 
-/** Resolve real metadata + MP4 via server API (supports vt.tiktok.com). */
 export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
   const parsed = parseTikTokLink(link)
   if (!parsed.ok) throw new Error(parsed.reason)
@@ -130,7 +137,7 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
   }
 
   if (!res.ok || !data.ok || !data.video) {
-    throw new Error(data.error || 'Could not load this TikTok video.')
+    throw new Error(data.error || 'Could not load this TikTok link.')
   }
 
   return data.video
@@ -138,4 +145,9 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
 
 export function videoById(id: string): TikTokVideo | undefined {
   return KNOWN_VIDEOS.find((v) => v.videoId === id)
+}
+
+export function isImagePost(v: Pick<TikTokVideo, 'mediaType' | 'images' | 'playUrl'>) {
+  if (v.mediaType === 'images') return true
+  return !!(v.images && v.images.length > 0 && !v.playUrl)
 }
