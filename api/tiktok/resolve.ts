@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Resolves any TikTok URL (including vt.tiktok.com / vm.tiktok.com)
- * to metadata + playable/download MP4 URLs via tikwm.
+ * Resolves TikTok video OR photo/carousel links.
+ * One TikTok link = one save entry (images stay grouped under that link only).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -44,9 +44,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         origin_cover?: string
         play_count?: number
         create_time?: number
+        images?: string[]
         author?: { unique_id?: string; nickname?: string; avatar?: string }
-        music?: string
-        music_info?: { title?: string }
       }
     }
 
@@ -58,30 +57,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const d = json.data
+    const imageList = Array.isArray(d.images)
+      ? d.images.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
+      : []
     const playUrl = d.hdplay || d.play || d.wmplay || ''
-    if (!playUrl) {
-      return res.status(502).json({ ok: false, error: 'No playable video URL found.' })
+    const isImages = imageList.length > 0 && !playUrl
+
+    if (!isImages && !playUrl) {
+      return res.status(502).json({
+        ok: false,
+        error: 'No video or images found on this TikTok link.',
+      })
     }
 
     const publishedAt = d.create_time
       ? new Date(d.create_time * 1000).toISOString()
       : new Date().toISOString()
 
+    const mediaType = isImages ? 'images' : 'video'
+
     return res.status(200).json({
       ok: true,
       video: {
         videoId: String(d.id || Date.now()),
         link: url,
-        caption: d.title || 'TikTok video',
+        caption: d.title || (isImages ? 'TikTok photos' : 'TikTok video'),
         username: d.author?.unique_id || 'tiktok',
         authorName: d.author?.nickname || d.author?.unique_id || 'TikTok',
         publishedAt,
-        duration: Math.max(1, Math.round(d.duration || 0)),
+        duration: isImages ? 0 : Math.max(1, Math.round(d.duration || 0)),
         views: d.play_count || 0,
-        hue: 210,
-        playUrl,
-        coverUrl: d.origin_cover || d.cover || '',
-        downloadUrl: playUrl,
+        hue: isImages ? 280 : 210,
+        mediaType,
+        // Images belong to THIS link only — never merged with other posts
+        images: isImages ? imageList : [],
+        playUrl: isImages ? '' : playUrl,
+        coverUrl: d.origin_cover || d.cover || imageList[0] || '',
+        downloadUrl: isImages ? '' : playUrl,
       },
     })
   } catch (err) {
