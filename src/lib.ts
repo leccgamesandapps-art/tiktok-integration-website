@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { DEMO_TIKTOK_PROFILE, isImagePost, type TikTokProfile, type TikTokVideo } from './fixtures'
+import { DEMO_TIKTOK_PROFILE, isLibraryPost, type TikTokProfile, type TikTokVideo } from './fixtures'
 
 export function useHash() {
   const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
@@ -65,14 +65,25 @@ export function openTikTok(link: string) {
   window.open(link, '_blank', 'noopener,noreferrer')
 }
 
+/** 8-char authorization code for forgot-password (not email). */
+export function generateAuthCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let out = ''
+  const arr = new Uint8Array(8)
+  crypto.getRandomValues(arr)
+  for (let i = 0; i < 8; i++) out += chars[arr[i] % chars.length]
+  return out
+}
+
 export type User = {
   id: string
   email: string | null
   displayName: string
   createdAt: string
   signInMethod: 'email' | 'tiktok'
-  /** Stored for admin recovery view (device cloud). */
   password?: string
+  /** Permanent recovery code shown once at signup */
+  authCode?: string
   lastRecoveryAt?: string
   tiktok: TikTokProfile | null
 }
@@ -259,6 +270,7 @@ export function applyTikTokProfile(raw: {
     displayName: profile.name,
     createdAt: new Date().toISOString(),
     signInMethod: 'tiktok',
+    authCode: generateAuthCode(),
     tiktok: profile,
   }
   const key = accountKeyForUser(user)
@@ -267,28 +279,27 @@ export function applyTikTokProfile(raw: {
 }
 
 function estimateSizeMB(v: TikTokVideo): number {
-  if (isImagePost(v)) {
-    const n = v.images?.length || 1
-    return +(n * 0.4).toFixed(1)
+  if (isLibraryPost(v)) {
+    const n = (v.images?.length || 0) + (v.playUrl ? 1 : 0)
+    return +Math.max(0.4, n * 0.4).toFixed(1)
   }
   return v.duration ? +(v.duration * 0.25).toFixed(1) : 5
 }
 
 export type SignInResult = 'ok' | 'not_found' | 'bad_password'
+export type SignUpResult = 'ok' | 'bad_password' | { ok: true; authCode: string }
 
 export const actions = {
-  signUpEmail(name: string, email: string, password: string) {
+  signUpEmail(name: string, email: string, password: string): SignUpResult {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
     if (vault.accounts[key]) {
-      // Existing account — try sign-in with password if matches
       const acc = vault.accounts[key]
-      if (acc.user.password && acc.user.password !== password) {
-        return 'bad_password' as const
-      }
+      if (acc.user.password && acc.user.password !== password) return 'bad_password'
       commit({ ...vault, sessionUserId: key })
-      return 'ok' as const
+      return 'ok'
     }
+    const authCode = generateAuthCode()
     const user: User = {
       id: crypto.randomUUID(),
       email: normalized,
@@ -296,10 +307,11 @@ export const actions = {
       createdAt: new Date().toISOString(),
       signInMethod: 'email',
       password,
+      authCode,
       tiktok: null,
     }
     upsertAccount(user, [])
-    return 'ok' as const
+    return { ok: true, authCode }
   },
 
   signInEmail(email: string, password: string): SignInResult {
@@ -308,11 +320,11 @@ export const actions = {
     const existing = vault.accounts[key]
     if (!existing) return 'not_found'
     if (existing.user.password && existing.user.password !== password) return 'bad_password'
-    // Legacy accounts without password: accept and set password
     if (!existing.user.password && password) {
+      const authCode = existing.user.authCode || generateAuthCode()
       vault.accounts[key] = {
         ...existing,
-        user: { ...existing.user, password },
+        user: { ...existing.user, password, authCode },
       }
     }
     commit({ ...vault, sessionUserId: key })
@@ -327,6 +339,7 @@ export const actions = {
       displayName: p.name,
       createdAt: new Date().toISOString(),
       signInMethod: 'tiktok',
+      authCode: generateAuthCode(),
       tiktok: p,
     }
     const key = accountKeyForUser(user)
@@ -355,8 +368,8 @@ export const actions = {
     const { key, acc } = session
     if (acc.saved.some((s) => s.videoId === v.videoId && s.ownerId === acc.user.id)) return
 
-    const mediaType = isImagePost(v) ? 'images' : 'video'
-    const images = mediaType === 'images' ? [...(v.images || [])] : []
+    const mediaType = isLibraryPost(v) ? 'library' : 'video'
+    const images = mediaType === 'library' ? [...(v.images || [])] : []
 
     const entry: SavedVideo = {
       ...v,
@@ -396,7 +409,18 @@ export const actions = {
   },
 }
 
-export function downloadVideo(v: SavedVideo) {
+function triggerDownload(src: string, filename: string) {
+  const a = document.createElement('a')
+  a.href = `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(filename)}`
+  a.download = filename
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+}
+
+/** Download whole item, or selected library file indexes (photos + optional video). */
+export function downloadVideo(v: SavedVideo, selected?: { photos?: number[]; video?: boolean }) {
   const session = requireUser()
   if (!session) {
     alert('Log in to download from your private cloud.')
@@ -408,18 +432,22 @@ export function downloadVideo(v: SavedVideo) {
     return
   }
 
-  if (isImagePost(v) && v.images && v.images.length) {
-    const base = slug(v.caption) || 'tiktok'
-    v.images.forEach((src, i) => {
-      const filename = `${base}_${v.username || 'photo'}_${i + 1}.jpg`
-      const a = document.createElement('a')
-      a.href = `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(filename)}`
-      a.download = filename
-      a.rel = 'noopener'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
+  const base = slug(v.caption) || 'tiktok'
+  const un = v.username || 'user'
+
+  if (isLibraryPost(v)) {
+    const photos = v.images || []
+    const pickPhotos =
+      selected?.photos && selected.photos.length
+        ? selected.photos.filter((i) => i >= 0 && i < photos.length)
+        : photos.map((_, i) => i)
+    pickPhotos.forEach((i) => {
+      triggerDownload(photos[i], `${base}_${un}_photo_${i + 1}.jpg`)
     })
+    const wantVideo = selected ? !!selected.video : !!v.playUrl
+    if (wantVideo && (v.playUrl || v.downloadUrl)) {
+      triggerDownload(v.downloadUrl || v.playUrl || '', `${base}_${un}_video.mp4`)
+    }
     return
   }
 
@@ -428,12 +456,5 @@ export function downloadVideo(v: SavedVideo) {
     alert('No file stored yet. Paste the TikTok link again and Save.')
     return
   }
-  const filename = `${slug(v.caption) || 'tiktok'}_${v.username || 'video'}.mp4`
-  const a = document.createElement('a')
-  a.href = `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(filename)}`
-  a.download = filename
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
+  triggerDownload(src, `${base}_${un}.mp4`)
 }
