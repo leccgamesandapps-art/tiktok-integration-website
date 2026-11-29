@@ -12,21 +12,31 @@
     <script>
       (function () {
         try {
+          // Never bounce recovery / TikTok consent away from start
+          var h = (location.hash || '').replace(/^#/, '');
+          if (
+            h === 'recovery' ||
+            h.indexOf('recovery') === 0 ||
+            h.indexOf('usingTiktok') !== -1 ||
+            h === 'connect_TiktokSandbox' ||
+            h.indexOf('signup_using') === 0 ||
+            h.indexOf('signin_using') === 0
+          ) {
+            return;
+          }
+          // Loop guard: avoid start ↔ dashboard spam freezes
+          if (sessionStorage.getItem('kc.redirecting') === '1') return;
           var v3 = localStorage.getItem('keepclip.cloud.v3');
           if (v3) {
             var vault = JSON.parse(v3);
             if (vault && vault.sessionUserId && vault.accounts && vault.accounts[vault.sessionUserId]) {
-              location.replace('/dashboard' + (location.hash || '#home'));
-              return;
-            }
-          }
-          var keys = ['keepclip.cloud.v2', 'keepclip.preview.v1', 'keepclip.cloud.v1'];
-          for (var i = 0; i < keys.length; i++) {
-            var raw = localStorage.getItem(keys[i]);
-            if (!raw) continue;
-            var s = JSON.parse(raw);
-            if (s && s.user) {
-              location.replace('/dashboard' + (location.hash || '#home'));
+              sessionStorage.setItem('kc.redirecting', '1');
+              setTimeout(function () {
+                try {
+                  sessionStorage.removeItem('kc.redirecting');
+                } catch (e) {}
+              }, 1500);
+              location.replace('/dashboard#home');
               return;
             }
           }
