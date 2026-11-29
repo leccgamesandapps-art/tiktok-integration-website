@@ -251,66 +251,79 @@ body {
 
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
   margin-top: 20px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Same layout — smaller text so long email fits inside the card */
+.panel {
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-grid > .panel {
+  min-width: 0;
+  max-width: 100%;
+  padding: 18px 16px;
+}
+.settings-grid > .panel h2 {
+  font-size: 1.15rem;
 }
 
 .facts {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
 }
-.facts div {
-  grid-template-columns: minmax(88px, 28%) minmax(0, 1fr);
+.facts div,
+.panel .facts div,
+.settings-grid .facts div {
+  display: grid !important;
+  grid-template-columns: 92px minmax(0, 1fr) !important;
+  gap: 6px 10px !important;
   align-items: start;
-  gap: 10px 12px;
-}
-.facts dt {
-  min-width: 0;
-}
-.facts dd {
-  margin: 0;
+  padding: 10px 0;
   min-width: 0;
   max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  line-height: 1.4;
 }
-.panel .facts div {
-  grid-template-columns: minmax(88px, 28%) minmax(0, 1fr);
-}
-.panel {
-  overflow: hidden;
+.facts dt,
+.settings-grid .facts dt {
   min-width: 0;
+  font-size: 0.65rem !important;
+  letter-spacing: 0.06em;
+  padding-top: 2px;
 }
-.settings-grid > .panel {
-  min-width: 0;
+.facts dd,
+.settings-grid .facts dd {
+  margin: 0 !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  width: 100%;
+  font-size: 0.88rem !important;
+  line-height: 1.35;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  hyphens: auto;
+}
+.settings-grid .facts .email-value {
+  font-size: 0.82rem !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
 }
 
-/* Stacked settings: EMAIL on its own line, full width */
+/* Optional stacked variant still available */
 .facts-stack div {
-  display: grid !important;
   grid-template-columns: 1fr !important;
-  gap: 4px !important;
-  padding: 14px 0;
+  gap: 3px !important;
 }
 .facts-stack dt {
-  padding-top: 0;
-  font-size: 0.7rem;
+  font-size: 0.65rem !important;
 }
 .facts-stack dd {
-  margin: 0;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  line-height: 1.45;
-}
-.facts-stack .email-value {
-  font-size: 0.98rem;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  font-size: 0.88rem !important;
 }
 
 .modal-backdrop {
@@ -544,5 +557,8 @@ body {
   }
   .hero h1 {
     font-size: clamp(2.4rem, 11vw, 3.4rem);
+  }
+  .dash-main {
+    padding: 20px 14px 40px;
   }
 }
