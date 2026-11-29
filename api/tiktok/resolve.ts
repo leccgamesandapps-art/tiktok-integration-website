@@ -1,8 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Resolves TikTok video OR photo/carousel links.
- * One TikTok link = one save entry (images stay grouped under that link only).
+ * One TikTok link → one save:
+ * - single video → mediaType "video"
+ * - multi photos (and optional video) → mediaType "library" (folder)
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -61,9 +62,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? d.images.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
       : []
     const playUrl = d.hdplay || d.play || d.wmplay || ''
-    const isImages = imageList.length > 0 && !playUrl
 
-    if (!isImages && !playUrl) {
+    // Multi photo post, or photos + video on same link → one library folder
+    const isLibrary = imageList.length > 0
+    // Pure single video (no image carousel)
+    const isSingleVideo = !isLibrary && !!playUrl
+
+    if (!isLibrary && !isSingleVideo) {
       return res.status(502).json({
         ok: false,
         error: 'No video or images found on this TikTok link.',
@@ -74,26 +79,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? new Date(d.create_time * 1000).toISOString()
       : new Date().toISOString()
 
-    const mediaType = isImages ? 'images' : 'video'
+    const mediaType = isLibrary ? 'library' : 'video'
 
     return res.status(200).json({
       ok: true,
       video: {
         videoId: String(d.id || Date.now()),
         link: url,
-        caption: d.title || (isImages ? 'TikTok photos' : 'TikTok video'),
+        caption: d.title || (isLibrary ? 'TikTok library' : 'TikTok video'),
         username: d.author?.unique_id || 'tiktok',
         authorName: d.author?.nickname || d.author?.unique_id || 'TikTok',
         publishedAt,
-        duration: isImages ? 0 : Math.max(1, Math.round(d.duration || 0)),
+        duration: isSingleVideo ? Math.max(1, Math.round(d.duration || 0)) : Math.max(0, Math.round(d.duration || 0)),
         views: d.play_count || 0,
-        hue: isImages ? 280 : 210,
+        hue: isLibrary ? 280 : 210,
         mediaType,
-        // Images belong to THIS link only — never merged with other posts
-        images: isImages ? imageList : [],
-        playUrl: isImages ? '' : playUrl,
+        // Files for this link only — never mixed with other links
+        images: isLibrary ? imageList : [],
+        playUrl: playUrl || '',
         coverUrl: d.origin_cover || d.cover || imageList[0] || '',
-        downloadUrl: isImages ? '' : playUrl,
+        downloadUrl: playUrl || '',
       },
     })
   } catch (err) {
