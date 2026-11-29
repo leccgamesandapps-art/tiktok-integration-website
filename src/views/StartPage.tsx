@@ -22,10 +22,18 @@ export function StartPage() {
     hash === 'signin_usingTiktok' ||
     hash === 'connect_TiktokSandbox'
 
+  // Only soft-redirect once; HTML already handles logged-in → dashboard
   useEffect(() => {
-    if (user && !isTikTok && !isRecovery) {
+    if (!user || isTikTok || isRecovery) return
+    if (sessionStorage.getItem('kc.redirecting') === '1') return
+    sessionStorage.setItem('kc.redirecting', '1')
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem('kc.redirecting')
+      } catch {}
       location.replace('/dashboard#home')
-    }
+    }, 50)
+    return () => clearTimeout(t)
   }, [user, isTikTok, isRecovery])
 
   let mode: Mode = 'signup'
