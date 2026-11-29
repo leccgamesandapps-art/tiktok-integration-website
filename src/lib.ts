@@ -1,7 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { DEMO_TIKTOK_PROFILE, type TikTokProfile, type TikTokVideo } from './fixtures'
+import { DEMO_TIKTOK_PROFILE, isImagePost, type TikTokProfile, type TikTokVideo } from './fixtures'
 
-/* ---------- hash routing ---------- */
 export function useHash() {
   const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
   useEffect(() => {
@@ -15,7 +14,6 @@ export const go = (hash: string) => {
   location.hash = hash
 }
 
-/* ---------- formatting ---------- */
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 export const fmtDateTime = (iso: string) =>
@@ -49,7 +47,7 @@ export function openTikTok(link: string) {
       window.open(link, '_blank', 'noopener,noreferrer')
       return
     }
-    const match = url.pathname.match(/\/video\/(\d+)/)
+    const match = url.pathname.match(/\/(?:video|photo)\/(\d+)/)
     if (match) {
       const deep = `snssdk1233://aweme/detail/${match[1]}`
       const a = document.createElement('a')
@@ -67,7 +65,6 @@ export function openTikTok(link: string) {
   window.open(link, '_blank', 'noopener,noreferrer')
 }
 
-/* ---------- types ---------- */
 export type User = {
   id: string
   email: string | null
@@ -80,7 +77,6 @@ export type SavedVideo = TikTokVideo & {
   savedAt: string
   sourceRemoved: boolean
   sizeMB: number
-  /** Owner account id — enforces private cloud */
   ownerId: string
 }
 
@@ -91,7 +87,6 @@ type AccountVault = {
 
 type Vault = {
   version: 3
-  /** Currently logged-in account id, or null */
   sessionUserId: string | null
   accounts: Record<string, AccountVault>
 }
@@ -162,7 +157,6 @@ function toPublic(vault: Vault): PublicState {
   if (!vault.sessionUserId) return { user: null, saved: [] }
   const acc = vault.accounts[vault.sessionUserId]
   if (!acc) return { user: null, saved: [] }
-  // Only return videos owned by this account
   const saved = acc.saved.filter((v) => !v.ownerId || v.ownerId === acc.user.id)
   return { user: acc.user, saved }
 }
@@ -188,7 +182,6 @@ export function peekStore(): PublicState {
   return state
 }
 
-/** Require a logged-in user for cloud mutations. */
 function requireUser(): { key: string; acc: AccountVault } | null {
   if (!vault.sessionUserId) return null
   const acc = vault.accounts[vault.sessionUserId]
@@ -247,7 +240,6 @@ export function applyTikTokProfile(raw: {
 
   const session = requireUser()
   if (session) {
-    // Connect TikTok onto current private account — do not touch other accounts
     const user: User = {
       ...session.acc.user,
       displayName: profile.name,
@@ -271,11 +263,18 @@ export function applyTikTokProfile(raw: {
   upsertAccount(user, existing?.saved || [])
 }
 
+function estimateSizeMB(v: TikTokVideo): number {
+  if (isImagePost(v)) {
+    const n = v.images?.length || 1
+    return +(n * 0.4).toFixed(1)
+  }
+  return v.duration ? +(v.duration * 0.25).toFixed(1) : 5
+}
+
 export const actions = {
   signUpEmail(name: string, email: string) {
     const normalized = email.trim().toLowerCase()
     const key = `email:${normalized}`
-    // Existing account with this email → sign in instead of wiping their cloud
     if (vault.accounts[key]) {
       commit({ ...vault, sessionUserId: key })
       return
@@ -288,7 +287,6 @@ export const actions = {
       signInMethod: 'email',
       tiktok: null,
     }
-    // New private cloud — empty library only for this user
     upsertAccount(user, [])
   },
 
@@ -297,11 +295,9 @@ export const actions = {
     const key = `email:${normalized}`
     const existing = vault.accounts[key]
     if (existing) {
-      // Restore ONLY this user's private cloud
       commit({ ...vault, sessionUserId: key })
       return
     }
-    // First time this email on this device → create private vault
     const user: User = {
       id: crypto.randomUUID(),
       email: normalized,
@@ -336,39 +332,41 @@ export const actions = {
   },
 
   logout() {
-    // End session only — never delete another user's (or this user's) cloud data
     commit({ ...vault, sessionUserId: null })
   },
 
-  /** Save only into the logged-in user's private cloud. */
+  /** One TikTok link → one private cloud entry (video OR that link's images only). */
   save(v: TikTokVideo) {
     const session = requireUser()
     if (!session) {
-      alert('Log in to save videos to your private Keepclip cloud.')
+      alert('Log in to save to your private Keepclip cloud.')
       location.href = '/start#signin'
       return
     }
     const { key, acc } = session
     if (acc.saved.some((s) => s.videoId === v.videoId && s.ownerId === acc.user.id)) return
-    const sizeMB = v.duration ? +(v.duration * 0.25).toFixed(1) : 5
+
+    const mediaType = isImagePost(v) ? 'images' : 'video'
+    const images = mediaType === 'images' ? [...(v.images || [])] : []
+
     const entry: SavedVideo = {
       ...v,
+      mediaType,
+      images,
       savedAt: new Date().toISOString(),
       sourceRemoved: false,
-      sizeMB,
+      sizeMB: estimateSizeMB({ ...v, mediaType, images }),
       ownerId: acc.user.id,
     }
-    const next: Vault = {
+    commit({
       ...vault,
       accounts: {
         ...vault.accounts,
         [key]: { user: acc.user, saved: [entry, ...acc.saved] },
       },
-    }
-    commit(next)
+    })
   },
 
-  /** Delete only if this video belongs to the logged-in user. */
   remove(videoId: string) {
     const session = requireUser()
     if (!session) {
@@ -389,6 +387,7 @@ export const actions = {
   },
 }
 
+/** Download video MP4 or each image from this single TikTok link. */
 export function downloadVideo(v: SavedVideo) {
   const session = requireUser()
   if (!session) {
@@ -396,14 +395,29 @@ export function downloadVideo(v: SavedVideo) {
     location.href = '/start#signin'
     return
   }
-  // Block downloading another account's file if ownerId mismatches
   if (v.ownerId && v.ownerId !== session.acc.user.id) {
-    alert('You can only download videos from your own Keepclip cloud.')
+    alert('You can only download from your own Keepclip cloud.')
     return
   }
+
+  if (isImagePost(v) && v.images && v.images.length) {
+    const base = slug(v.caption) || 'tiktok'
+    v.images.forEach((src, i) => {
+      const filename = `${base}_${v.username || 'photo'}_${i + 1}.jpg`
+      const a = document.createElement('a')
+      a.href = `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(filename)}`
+      a.download = filename
+      a.rel = 'noopener'
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+    })
+    return
+  }
+
   const src = v.downloadUrl || v.playUrl
   if (!src) {
-    alert('No video file is stored for this entry yet. Paste the link again and Save.')
+    alert('No file stored yet. Paste the TikTok link again and Save.')
     return
   }
   const filename = `${slug(v.caption) || 'tiktok'}_${v.username || 'video'}.mp4`
