@@ -21,7 +21,6 @@ export type TikTokVideo = {
   duration: number
   hue: number
   views: number
-  /** Real playable MP4 URL (saved with the cloud entry) */
   playUrl?: string
   coverUrl?: string
   downloadUrl?: string
@@ -39,9 +38,42 @@ export const DEMO_TIKTOK_PROFILE: TikTokProfile = {
   connectedAt: '',
 }
 
-export const KNOWN_VIDEOS: TikTokVideo[] = []
-
-export const SEED_SAVED: { videoId: string; savedAt: string; sourceRemoved?: boolean; sizeMB: number }[] = []
+/** Display-only samples for the marketing homepage (not real downloads). */
+export const KNOWN_VIDEOS: TikTokVideo[] = [
+  {
+    videoId: '7301948822150432042',
+    link: 'https://www.tiktok.com/@theo.restores/video/7301948822150432042',
+    caption: 'Stripping 70 years of paint off a ferry bench',
+    username: 'theo.restores',
+    authorName: 'Theo Vantongeren',
+    publishedAt: '2026-09-14T17:42:00Z',
+    duration: 58,
+    hue: 32,
+    views: 812400,
+  },
+  {
+    videoId: '7288810046021733662',
+    link: 'https://www.tiktok.com/@nadiyacooks/video/7288810046021733662',
+    caption: 'My grandmother’s jollof, measured in “until it smells right”',
+    username: 'nadiyacooks',
+    authorName: 'Nadiya Adebayo',
+    publishedAt: '2026-08-02T09:15:00Z',
+    duration: 74,
+    hue: 8,
+    views: 2310947,
+  },
+  {
+    videoId: '7312200398817460522',
+    link: 'https://www.tiktok.com/@kestrel.field/video/7312200398817460522',
+    caption: 'A kestrel hovering in 40 km/h wind',
+    username: 'kestrel.field',
+    authorName: 'Ines Halloran',
+    publishedAt: '2026-10-21T06:03:00Z',
+    duration: 23,
+    hue: 160,
+    views: 389112,
+  },
+]
 
 export type LinkParseResult =
   | { ok: true; username: string | null; videoId: string | null; link: string }
@@ -78,7 +110,6 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: true, username: null, videoId: m2[1], link: url.toString() }
   }
 
-  // Short links: vt.tiktok.com / vm.tiktok.com
   if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com' || url.pathname.length > 1) {
     return { ok: true, username: null, videoId: null, link: url.toString() }
   }
@@ -105,6 +136,6 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
   return data.video
 }
 
-export function videoById(_id: string): TikTokVideo | undefined {
-  return undefined
+export function videoById(id: string): TikTokVideo | undefined {
+  return KNOWN_VIDEOS.find((v) => v.videoId === id)
 }
