@@ -17,7 +17,13 @@ export const go = (hash: string) => {
 export const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 export const fmtDateTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 export const fmtCount = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : n.toLocaleString()
 export const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -71,19 +77,52 @@ export type SavedVideo = TikTokVideo & { savedAt: string; sourceRemoved: boolean
 type State = { user: User | null; saved: SavedVideo[] }
 
 const KEY = 'keepclip.cloud.v2'
-let state: State = load()
-const listeners = new Set<() => void>()
+const LEGACY_KEYS = ['keepclip.preview.v1', 'keepclip.cloud.v1']
 
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return JSON.parse(raw)
+    if (raw) {
+      const parsed = JSON.parse(raw) as State
+      if (parsed && typeof parsed === 'object') {
+        return {
+          user: parsed.user ?? null,
+          saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+        }
+      }
+    }
+    // Migrate older keys so accounts / saves are not lost after updates
+    for (const oldKey of LEGACY_KEYS) {
+      const old = localStorage.getItem(oldKey)
+      if (!old) continue
+      try {
+        const parsed = JSON.parse(old) as State
+        if (parsed && (parsed.user || (parsed.saved && parsed.saved.length))) {
+          const migrated: State = {
+            user: parsed.user ?? null,
+            saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+          }
+          localStorage.setItem(KEY, JSON.stringify(migrated))
+          return migrated
+        }
+      } catch {
+        // ignore bad legacy
+      }
+    }
   } catch {}
   return { user: null, saved: [] }
 }
+
+let state: State = load()
+const listeners = new Set<() => void>()
+
 function set(next: Partial<State>) {
   state = { ...state, ...next }
-  localStorage.setItem(KEY, JSON.stringify(state))
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state))
+  } catch (e) {
+    console.error('Keepclip could not save account to this browser', e)
+  }
   listeners.forEach((l) => l())
 }
 const subscribe = (l: () => void) => {
@@ -91,6 +130,11 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l)
 }
 export const useStore = () => useSyncExternalStore(subscribe, () => state)
+
+/** Read-only snapshot (for HTML gate scripts / debug). */
+export function peekStore(): State {
+  return state
+}
 
 const connectedProfile = (): TikTokProfile => ({ ...DEMO_TIKTOK_PROFILE, connectedAt: new Date().toISOString() })
 
@@ -147,28 +191,35 @@ export function applyTikTokProfile(raw: {
 
 export const actions = {
   signUpEmail(name: string, email: string) {
+    // New account keeps any already-saved videos on this device
     set({
       user: {
         id: crypto.randomUUID(),
-        email,
-        displayName: name,
+        email: email.trim().toLowerCase(),
+        displayName: name.trim(),
         createdAt: new Date().toISOString(),
         signInMethod: 'email',
         tiktok: null,
       },
-      saved: [],
+      saved: state.saved,
     })
   },
   signInEmail(email: string) {
-    if (state.user?.email === email) return set({ user: state.user })
+    const normalized = email.trim().toLowerCase()
+    // Same email on this device → restore same session user
+    if (state.user?.email?.toLowerCase() === normalized) {
+      set({ user: state.user })
+      return
+    }
+    // Returning visitor on this browser: keep library, refresh session user
     set({
       user: {
-        id: crypto.randomUUID(),
-        email,
-        displayName: email.split('@')[0],
-        createdAt: new Date().toISOString(),
+        id: state.user?.id || crypto.randomUUID(),
+        email: normalized,
+        displayName: state.user?.displayName || normalized.split('@')[0],
+        createdAt: state.user?.createdAt || new Date().toISOString(),
         signInMethod: 'email',
-        tiktok: null,
+        tiktok: state.user?.tiktok ?? null,
       },
       saved: state.saved,
     })
@@ -191,6 +242,7 @@ export const actions = {
     if (state.user) set({ user: { ...state.user, tiktok: connectedProfile() } })
   },
   logout() {
+    // Keep saved videos on device; only clear session user
     set({ user: null })
   },
   save(v: TikTokVideo) {
@@ -213,7 +265,6 @@ export const actions = {
   },
 }
 
-/** Download real MP4 through our proxy (works for saved cloud videos). */
 export function downloadVideo(v: SavedVideo) {
   const src = v.downloadUrl || v.playUrl
   if (!src) {
