@@ -31,16 +31,24 @@ export function SettingsView() {
               <dd>{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</dd>
             </div>
             <div>
+              <dt>Authorization code</dt>
+              <dd className="mono">{user.authCode || '(not set — sign up again to get one)'}</dd>
+            </div>
+            <div>
               <dt>Member since</dt>
               <dd>{fmtDate(user.createdAt)}</dd>
             </div>
             <div>
               <dt>Your private cloud</dt>
               <dd>
-                {saved.length} videos · {totalMB.toFixed(1)} MB — only you can open, save, download, or delete these
+                {saved.length} items · {totalMB.toFixed(1)} MB — only you can open, save, download, or delete these
               </dd>
             </div>
           </dl>
+          <p className="fine">
+            Keep your Authorization code private. Use it on Recovery if you forget your password. Email codes are
+            unavailable until release.
+          </p>
         </div>
 
         <div className="panel">
@@ -86,8 +94,8 @@ export function SettingsView() {
         <div>
           <h2>Log out</h2>
           <p className="muted">
-            Your videos stay in <strong>your</strong> private Keepclip cloud on this device. Other accounts on this phone
-            cannot see them. There is no switch-account menu — log out, then log in with another email if needed.
+            Your files stay in <strong>your</strong> private Keepclip cloud on this device. Other accounts on this phone
+            cannot see them.
           </p>
         </div>
         <button
