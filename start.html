@@ -10,16 +10,20 @@
     <title>Start — Keepclip</title>
     <meta name="description" content="Keepclip saves TikTok videos to your own cloud archive — they stay watchable and downloadable even if the original is deleted." />
     <script>
-      // Instant gate: has account → /dashboard (before React loads)
-      try {
-        var raw = localStorage.getItem('keepclip.cloud.v2');
-        if (raw) {
-          var s = JSON.parse(raw);
-          if (s && s.user) {
-            location.replace('/dashboard' + (location.hash || '#home'));
+      (function () {
+        try {
+          var keys = ['keepclip.cloud.v2', 'keepclip.preview.v1', 'keepclip.cloud.v1'];
+          for (var i = 0; i < keys.length; i++) {
+            var raw = localStorage.getItem(keys[i]);
+            if (!raw) continue;
+            var s = JSON.parse(raw);
+            if (s && s.user) {
+              location.replace('/dashboard' + (location.hash || '#home'));
+              return;
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      })();
     </script>
   </head>
   <body>
