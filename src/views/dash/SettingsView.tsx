@@ -18,11 +18,28 @@ export function SettingsView() {
         <div className="panel">
           <h2>Keepclip account</h2>
           <dl className="facts">
-            <div><dt>Name</dt><dd>{user.displayName}</dd></div>
-            <div><dt>Email</dt><dd>{user.email ?? <span className="dim">Not set — signed up with TikTok</span>}</dd></div>
-            <div><dt>Signs in with</dt><dd>{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</dd></div>
-            <div><dt>Member since</dt><dd>{fmtDate(user.createdAt)}</dd></div>
-            <div><dt>Your cloud library</dt><dd>{saved.length} videos · {totalMB.toFixed(1)} MB</dd></div>
+            <div>
+              <dt>Name</dt>
+              <dd>{user.displayName}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{user.email ?? <span className="dim">Not set — signed up with TikTok</span>}</dd>
+            </div>
+            <div>
+              <dt>Signs in with</dt>
+              <dd>{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</dd>
+            </div>
+            <div>
+              <dt>Member since</dt>
+              <dd>{fmtDate(user.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Your private cloud</dt>
+              <dd>
+                {saved.length} videos · {totalMB.toFixed(1)} MB — only you can open, save, download, or delete these
+              </dd>
+            </div>
           </dl>
         </div>
 
@@ -38,15 +55,27 @@ export function SettingsView() {
                 </div>
               </div>
               <dl className="facts">
-                <div><dt>Description</dt><dd>{t.bio}</dd></div>
-                <div><dt>Followers</dt><dd>{fmtCount(t.followers)}</dd></div>
-                <div><dt>Videos</dt><dd>{t.videoCount}</dd></div>
-                <div><dt>Connected</dt><dd>{fmtDate(t.connectedAt)}</dd></div>
+                <div>
+                  <dt>Description</dt>
+                  <dd>{t.bio}</dd>
+                </div>
+                <div>
+                  <dt>Followers</dt>
+                  <dd>{fmtCount(t.followers)}</dd>
+                </div>
+                <div>
+                  <dt>Videos</dt>
+                  <dd>{t.videoCount}</dd>
+                </div>
+                <div>
+                  <dt>Connected</dt>
+                  <dd>{fmtDate(t.connectedAt)}</dd>
+                </div>
               </dl>
             </>
           ) : (
             <div className="connect-inline">
-              <p className="muted">No TikTok account connected. You can still save videos to your cloud.</p>
+              <p className="muted">No TikTok account connected. You can still save videos to your private cloud.</p>
               <ConnectButton />
             </div>
           )}
@@ -56,13 +85,17 @@ export function SettingsView() {
       <div className="panel logout-panel">
         <div>
           <h2>Log out</h2>
-          <p className="muted">Your saved videos stay in your Keepclip cloud and will be here when you log back in. There is no switch-account option.</p>
+          <p className="muted">
+            Your videos stay in <strong>your</strong> private Keepclip cloud on this device. Other accounts on this phone
+            cannot see them. There is no switch-account menu — log out, then log in with another email if needed.
+          </p>
         </div>
         <button
+          type="button"
           className="btn btn-danger"
           onClick={() => {
             actions.logout()
-            location.href = '/start.html#signin'
+            location.href = '/start#signin'
           }}
         >
           <IconLogout /> Log out
