@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type CSSProperties, type ReactNode } from 'react'
 import { Avatar } from '../../components/Brand'
 import { IconLogout } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
@@ -6,6 +6,43 @@ import { toast } from '../../components/Toast'
 import { actions, fmtCount, fmtDate, useStore } from '../../lib'
 import { otpauthUrl, totpQrImageUrl } from '../../totp'
 import { ConnectButton } from './HomeView'
+
+const rowStyle: CSSProperties = {
+  display: 'block',
+  padding: '12px 0',
+  borderBottom: '1px solid var(--rule, #d6cab2)',
+  minWidth: 0,
+  maxWidth: '100%',
+}
+
+const labelStyle: CSSProperties = {
+  display: 'block',
+  font: '0.68rem var(--mono, ui-monospace, monospace)',
+  textTransform: 'uppercase',
+  letterSpacing: '0.08em',
+  color: 'var(--ink-3, #8a8173)',
+  marginBottom: 4,
+}
+
+const valueStyle: CSSProperties = {
+  display: 'block',
+  margin: 0,
+  fontSize: '0.92rem',
+  lineHeight: 1.4,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+  maxWidth: '100%',
+  minWidth: 0,
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div style={rowStyle}>
+      <span style={labelStyle}>{label}</span>
+      <div style={valueStyle}>{children}</div>
+    </div>
+  )
+}
 
 export function SettingsView() {
   const { user, saved } = useStore()
@@ -62,35 +99,22 @@ export function SettingsView() {
       <h1 className="view-title">Account & TikTok</h1>
 
       <div className="settings-grid">
-        <div className="panel">
+        <div className="panel" style={{ overflow: 'visible', minWidth: 0, maxWidth: '100%' }}>
           <h2>Keepclip account</h2>
-          <dl className="facts facts-stack">
-            <div>
-              <dt>Name</dt>
-              <dd>{user.displayName}</dd>
-            </div>
-            <div>
-              <dt>Email</dt>
-              <dd className="email-value">{user.email ?? <span className="dim">Not set — signed up with TikTok</span>}</dd>
-            </div>
-            <div>
-              <dt>Signs in with</dt>
-              <dd>{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</dd>
-            </div>
-            <div>
-              <dt>Member since</dt>
-              <dd>{fmtDate(user.createdAt)}</dd>
-            </div>
-            <div>
-              <dt>Your private cloud</dt>
-              <dd>
-                {saved.length} items · {totalMB.toFixed(1)} MB
-              </dd>
-            </div>
-          </dl>
+          <div style={{ marginTop: 8, minWidth: 0, maxWidth: '100%' }}>
+            <Fact label="Name">{user.displayName}</Fact>
+            <Fact label="Email">
+              {user.email ?? <span className="dim">Not set — signed up with TikTok</span>}
+            </Fact>
+            <Fact label="Signs in with">{user.signInMethod === 'tiktok' ? 'TikTok' : 'Email & password'}</Fact>
+            <Fact label="Member since">{fmtDate(user.createdAt)}</Fact>
+            <Fact label="Your private cloud">
+              {saved.length} items · {totalMB.toFixed(1)} MB
+            </Fact>
+          </div>
         </div>
 
-        <div className="panel">
+        <div className="panel" style={{ overflow: 'visible', minWidth: 0, maxWidth: '100%' }}>
           <h2>TikTok</h2>
           {t ? (
             <>
@@ -98,23 +122,16 @@ export function SettingsView() {
                 <Avatar name={t.name} hue={t.avatarHue} size={52} />
                 <div style={{ minWidth: 0 }}>
                   <strong style={{ wordBreak: 'break-word' }}>{t.name}</strong>
-                  <span className="mono accent" style={{ wordBreak: 'break-all' }}>@{t.username}</span>
+                  <span className="mono accent" style={{ wordBreak: 'break-all' }}>
+                    @{t.username}
+                  </span>
                 </div>
               </div>
-              <dl className="facts facts-stack">
-                <div>
-                  <dt>Description</dt>
-                  <dd>{t.bio || <span className="dim">—</span>}</dd>
-                </div>
-                <div>
-                  <dt>Followers</dt>
-                  <dd>{fmtCount(t.followers)}</dd>
-                </div>
-                <div>
-                  <dt>Connected</dt>
-                  <dd>{fmtDate(t.connectedAt)}</dd>
-                </div>
-              </dl>
+              <div style={{ marginTop: 8, minWidth: 0 }}>
+                <Fact label="Description">{t.bio || <span className="dim">—</span>}</Fact>
+                <Fact label="Followers">{fmtCount(t.followers)}</Fact>
+                <Fact label="Connected">{fmtDate(t.connectedAt)}</Fact>
+              </div>
             </>
           ) : (
             <div className="connect-inline">
