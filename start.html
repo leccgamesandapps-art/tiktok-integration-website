@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=980" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +12,6 @@
     <script>
       (function () {
         try {
-          // Never bounce recovery / TikTok consent away from start
           var h = (location.hash || '').replace(/^#/, '');
           if (
             h === 'recovery' ||
@@ -24,7 +23,6 @@
           ) {
             return;
           }
-          // Loop guard: avoid start ↔ dashboard spam freezes
           if (sessionStorage.getItem('kc.redirecting') === '1') return;
           var v3 = localStorage.getItem('keepclip.cloud.v3');
           if (v3) {
