@@ -27,12 +27,33 @@ export function LinkView() {
 
   return (
     <section className="view rise">
-      <p className="kicker">Link</p>
-      <h1 className="view-title">Paste a TikTok link</h1>
-      <p className="muted">
-        Share → Copy link from TikTok. Works for <strong>videos</strong> and <strong>photo posts</strong>. Each link is
-        saved as its own cloud entry (images from one post stay together; different links stay separate).
-      </p>
+      <div className="link-hero">
+        <p className="kicker">Link</p>
+        <h1 className="view-title">Paste a TikTok link</h1>
+        <p className="muted">
+          From TikTok: Share → Copy link. Works for <strong>videos</strong> and <strong>photo posts</strong>. Each link
+          becomes its own cloud entry.
+        </p>
+      </div>
+
+      <div className="link-steps">
+        <div className="link-step">
+          <span className="n">01</span>
+          <strong>Copy link</strong>
+          <span>Open the TikTok post → Share → Copy link</span>
+        </div>
+        <div className="link-step">
+          <span className="n">02</span>
+          <strong>Paste here</strong>
+          <span>Video or photo carousel — both work</span>
+        </div>
+        <div className="link-step">
+          <span className="n">03</span>
+          <strong>Save to cloud</strong>
+          <span>Stored on your account, any device</span>
+        </div>
+      </div>
+
       <form className={`linkbar ${err ? 'has-error' : ''}`} onSubmit={submit}>
         <input
           autoFocus
@@ -50,6 +71,7 @@ export function LinkView() {
         </button>
       </form>
       {err && <p className="field-error">{err}</p>}
+
       <div className="examples">
         <span className="mono dim">Try one:</span>
         {EXAMPLES.map((ex) => (
@@ -110,6 +132,9 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
         <IconBack size={16} /> New link
       </a>
       <p className="kicker">TikTok details</p>
+      <h1 className="view-title" style={{ maxWidth: '18ch' }}>
+        {video ? (photo ? 'Photo post' : 'Video') : 'Loading…'}
+      </h1>
 
       {err ? (
         <div className="empty">
@@ -134,16 +159,9 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
               <img
                 src={images[imgIndex] || video.coverUrl}
                 alt={`Photo ${imgIndex + 1} of ${images.length}`}
-                style={{
-                  width: '100%',
-                  borderRadius: 16,
-                  background: '#111',
-                  maxHeight: '70vh',
-                  objectFit: 'contain',
-                }}
               />
               {images.length > 1 && (
-                <div className="actions" style={{ marginTop: 8, justifyContent: 'center' }}>
+                <div className="actions" style={{ marginTop: 10, justifyContent: 'center' }}>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -173,7 +191,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
             <dl className="facts">
               <div>
                 <dt>Type</dt>
-                <dd>{photo ? `Photos · ${images.length} image${images.length === 1 ? '' : 's'}` : 'Video'}</dd>
+                <dd>{photo ? `Photos · ${images.length}` : 'Video'}</dd>
               </div>
               <div>
                 <dt>Caption</dt>
@@ -205,10 +223,10 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                   className="btn btn-accent"
                   onClick={() => {
                     actions.save(video)
-                    toast(photo ? 'Photos saved to your cloud (this link only)' : 'Saved to your Keepclip cloud')
+                    toast(photo ? 'Photos saved to your cloud' : 'Saved to your Keepclip cloud')
                   }}
                 >
-                  <IconBookmark /> Save
+                  <IconBookmark /> Save to cloud
                 </button>
               )}
               <button type="button" className="btn btn-ghost" onClick={() => openTikTok(video.link)}>
