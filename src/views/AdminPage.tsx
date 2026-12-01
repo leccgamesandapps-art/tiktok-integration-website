@@ -194,7 +194,6 @@ function AdminDashboard() {
                       ) : (
                         <span className="dim">—</span>
                       )}
-                    )}
                     </td>
                     <td className="mono">
                       {r.user.lastRecoveryAt ? fmtDateTime(r.user.lastRecoveryAt) : <span className="dim">Never</span>}
