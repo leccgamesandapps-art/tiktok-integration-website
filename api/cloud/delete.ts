@@ -10,7 +10,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') return res.status(204).end()
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' })
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN
+  const token = process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
   if (!token) {
     return res.status(200).json({ ok: true, skipped: true })
   }
@@ -33,28 +33,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Rebuild index without this videoId
+    const indexPath = `users/${ownerId}/index.json`
     try {
       const all = await list({ prefix: `users/${ownerId}/`, token })
-      const items: Record<string, Record<string, string>> = {}
+      const rebuilt: Record<string, Record<string, string>> = {}
       for (const b of all.blobs) {
         const segs = b.pathname.split('/')
         if (segs.length < 4) continue
         const vid = segs[2]
         const file = segs[3]
         if (file === 'index.json' || vid === videoId) continue
-        if (!items[vid]) items[vid] = {}
-        items[vid][file] = b.url
+        if (!rebuilt[vid]) rebuilt[vid] = {}
+        rebuilt[vid][file] = b.url
       }
       await put(
-        `users/${ownerId}/index.json`,
-        JSON.stringify({ updatedAt: new Date().toISOString(), items }),
+        indexPath,
+        JSON.stringify({ updatedAt: new Date().toISOString(), items: rebuilt }),
         {
           access: 'public',
           contentType: 'application/json',
           token,
           addRandomSuffix: false,
           allowOverwrite: true,
-        },
+        }
       )
     } catch {
       /* index update best-effort */

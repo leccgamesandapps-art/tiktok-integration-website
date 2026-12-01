@@ -9,7 +9,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   if (req.method === 'OPTIONS') return res.status(204).end()
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN
+  const token = process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
   if (!token) {
     return res.status(200).json({ ok: false, skipped: true, files: {}, index: {} })
   }
@@ -19,7 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!ownerId) return res.status(400).json({ ok: false, error: 'ownerId required' })
 
   try {
-    const { list } = await import('@vercel/blob')
+    const { list, head } = await import('@vercel/blob')
 
     // Prefer the merged index.json when present
     let index: Record<string, Record<string, string>> = {}
@@ -29,46 +29,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         headers: { Authorization: `Bearer ${token}` },
       })
       if (indexRes.ok) {
-        const parsed = (await indexRes.json()) as {
-          items?: Record<string, Record<string, string>>
-        }
-        if (parsed?.items) index = parsed.items
+        const data = await indexRes.json()
+        index = data.items || data || {}
       }
     } catch {
-      /* rebuild from list below */
+      /* ignore */
     }
 
     // Always list blobs so we can fill gaps / return current files
     const prefix = videoId ? `users/${ownerId}/${videoId}/` : `users/${ownerId}/`
     const result = await list({ prefix, token })
-    const files: Record<string, string> = {}
 
+    const files: Record<string, string> = {}
     for (const b of result.blobs) {
       const segs = b.pathname.split('/')
-      const file = segs[segs.length - 1]
+      if (segs.length < 4) continue
+      const vid = segs[2]
+      const file = segs[3]
       if (file === 'index.json') continue
-      files[file] = b.url
-
-      // Also keep index in sync
-      if (segs.length >= 4) {
-        const vid = segs[2]
-        if (!index[vid]) index[vid] = {}
-        index[vid][file] = b.url
-      }
-    }
-
-    // If a specific videoId was requested, narrow the index
-    if (videoId) {
-      return res.status(200).json({
-        ok: true,
-        files,
-        index: { [videoId]: index[videoId] || files },
-      })
+      if (videoId && vid !== videoId) continue
+      const key = videoId ? file : `${vid}/${file}`
+      files[key] = b.url
+      if (!index[vid]) index[vid] = {}
+      index[vid][file] = b.url
     }
 
     return res.status(200).json({ ok: true, files, index })
   } catch (err) {
     console.error('cloud get error', err)
-    return res.status(500).json({ ok: false, error: 'Cloud get failed' })
+    return res.status(500).json({ ok: false, error: 'Cloud get failed', files: {}, index: {} })
   }
 }

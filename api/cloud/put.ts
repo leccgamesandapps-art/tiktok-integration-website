@@ -12,13 +12,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') return res.status(204).end()
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' })
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN
+  const token = process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
   if (!token) {
     return res.status(200).json({
       ok: false,
       skipped: true,
       error:
-        'Server cloud not configured (set BLOB_READ_WRITE_TOKEN on Vercel for multi-device sync). On-device cloud still works.',
+        'Server cloud not configured (set CLOUD_READ_WRITE_TOKEN (or BLOB_READ_WRITE_TOKEN) on Vercel for multi-device sync). On-device cloud still works.',
     })
   }
 
