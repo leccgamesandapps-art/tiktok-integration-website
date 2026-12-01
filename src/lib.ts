@@ -219,7 +219,6 @@ export async function saveVideoFromResolved(
   const existing = getSaved(ownerId, video.videoId)
   if (existing) return existing
 
-  // 1) Metadata first so UI updates immediately
   const item: SavedItem = {
     videoId: video.videoId,
     caption: video.caption,
@@ -238,7 +237,6 @@ export async function saveVideoFromResolved(
   all.unshift(item)
   writeSaved(ownerId, all)
 
-  // 2) Archive real bytes into user cloud (IndexedDB + permanent Vercel Blob)
   try {
     const archived = await archiveToUserCloud(ownerId, video.videoId, {
       playUrl: video.playUrl,
@@ -294,7 +292,6 @@ export async function removeSaved(
 export async function ensureCloudHydrated(ownerId: string) {
   try {
     const remote = await loadRemoteCloudIndex(ownerId)
-    // remote is videoId -> { file: url }
     const local = readSaved(ownerId)
     let changed = false
     for (const [videoId, files] of Object.entries(remote)) {
@@ -342,6 +339,13 @@ export function fmtDateTime(iso?: string) {
   } catch {
     return iso
   }
+}
+
+export function fmtDuration(sec: number) {
+  if (!sec || sec < 0 || !Number.isFinite(sec)) return '0:00'
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
 }
 
 export function enableTotp(userId: string): { secret: string; otpauth: string } {
