@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconBack, IconDownload, IconExternal, IconPlay, IconTrash } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
 import { Poster } from '../../components/Poster'
@@ -12,6 +12,7 @@ import {
   fmtDuration,
   go,
   openTikTok,
+  resolvePlayableUrl,
   savedHash,
   useStore,
   type SavedVideo,
@@ -108,7 +109,9 @@ export function SavedView() {
                   <span className="mono dim">
                     {lib
                       ? `Library · ${imgCount} photo${imgCount === 1 ? '' : 's'}${v.playUrl ? ' + video' : ''}`
-                      : 'Video'}
+                      : v.remoteSynced || v.permanentPlayUrl
+                        ? 'Video · permanent cloud'
+                        : 'Video'}
                   </span>
                   <a href={`#${savedHash(v)}`} className="lib-caption">
                     {v.caption}
@@ -168,7 +171,7 @@ function DownloadPicker({ video, onClose }: { video: SavedVideo | null; onClose:
   if (!video) return null
 
   const selectedPhotos = photos.map((_, i) => i).filter((i) => picked[i])
-  const any = selectedPhotos.length > 0 || (pickVideo && !!video.playUrl)
+  const any = selectedPhotos.length > 0 || (pickVideo && !!(video.playUrl || video.permanentPlayUrl))
 
   return (
     <Modal open onClose={onClose} title="Download library">
@@ -184,7 +187,7 @@ function DownloadPicker({ video, onClose }: { video: SavedVideo | null; onClose:
             <span>Photo {i + 1}</span>
           </label>
         ))}
-        {video.playUrl && (
+        {(video.playUrl || video.permanentPlayUrl) && (
           <label style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <input type="checkbox" checked={pickVideo} onChange={(e) => setPickVideo(e.target.checked)} />
             <span>Video</span>
@@ -253,9 +256,51 @@ function DeleteDialog({ video, onClose }: { video: SavedVideo | null; onClose: (
 }
 
 export function SavedDetailView({ hash }: { hash: string }) {
-  const { saved } = useStore()
+  const { user, saved } = useStore()
   const id = hash.replace(/^saved_/, '')
   const video = saved.find((v) => v.videoId === id || savedHash(v) === hash)
+  const [playSrc, setPlaySrc] = useState<string | undefined>(undefined)
+  const [coverSrc, setCoverSrc] = useState<string | undefined>(undefined)
+  const [loadingMedia, setLoadingMedia] = useState(true)
+
+  useEffect(() => {
+    if (!video || !user) {
+      setLoadingMedia(false)
+      return
+    }
+    let cancelled = false
+    setLoadingMedia(true)
+    const ownerId = video.ownerId || user.id
+    ;(async () => {
+      try {
+        const play =
+          video.permanentPlayUrl ||
+          (await resolvePlayableUrl(
+            ownerId,
+            video.videoId,
+            'video',
+            video.playUrl?.startsWith('blob:') ? undefined : video.playUrl,
+          ))
+        const cover =
+          video.permanentCoverUrl ||
+          (await resolvePlayableUrl(
+            ownerId,
+            video.videoId,
+            'cover',
+            video.coverUrl?.startsWith('blob:') ? undefined : video.coverUrl,
+          ))
+        if (!cancelled) {
+          setPlaySrc(play)
+          setCoverSrc(cover || video.coverUrl)
+        }
+      } finally {
+        if (!cancelled) setLoadingMedia(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [video?.videoId, user?.id])
 
   if (!video) {
     return (
@@ -289,11 +334,21 @@ export function SavedDetailView({ hash }: { hash: string }) {
       <div className="detail">
         <div className="player">
           {lib && images.length ? (
-            <img src={images[0] || video.coverUrl} alt="" />
-          ) : video.playUrl ? (
-            <video src={video.playUrl} controls playsInline poster={video.coverUrl} />
+            <img src={images[0] || coverSrc || video.coverUrl} alt="" />
+          ) : loadingMedia ? (
+            <div className="skel skel-poster" style={{ aspectRatio: '16/9', minHeight: 180 }} />
+          ) : playSrc ? (
+            <video src={playSrc} controls playsInline poster={coverSrc || video.coverUrl} />
           ) : (
-            <Poster {...video} removed={video.sourceRemoved} />
+            <div className="empty" style={{ maxWidth: '100%' }}>
+              <p>
+                Media is not in permanent cloud yet (old TikTok link expired). Paste the same TikTok link again and Save
+                once — it will archive forever.
+              </p>
+              <a className="btn btn-ink" href="#link">
+                Re-save link
+              </a>
+            </div>
           )}
         </div>
         <div className="detail-info">
@@ -319,6 +374,10 @@ export function SavedDetailView({ hash }: { hash: string }) {
             <div>
               <dt>Size</dt>
               <dd>{video.sizeMB?.toFixed?.(1) || '—'} MB</dd>
+            </div>
+            <div>
+              <dt>Cloud</dt>
+              <dd>{video.remoteSynced || video.permanentPlayUrl || playSrc ? 'Permanent' : 'Local only'}</dd>
             </div>
           </dl>
           <div className="actions">
