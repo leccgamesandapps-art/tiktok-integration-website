@@ -1,7 +1,7 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { Logo } from '../components/Brand'
 import { IconArchive, IconGear, IconHome, IconLink } from '../components/Icons'
-import { applyTikTokProfile, useHash, useStore } from '../lib'
+import { applyTikTokProfile, hydrateCloudFromRemote, useHash, useStore } from '../lib'
 import { HomeView } from './dash/HomeView'
 import { LinkView, LinkResultView } from './dash/LinkView'
 import { SavedView, SavedDetailView } from './dash/SavedView'
@@ -28,7 +28,7 @@ class DashErrorBoundary extends Component<{ children: ReactNode }, { err: string
         <div className="page dash" style={{ padding: 24, maxWidth: 480, margin: '40px auto' }}>
           <h1>Something broke on this screen</h1>
           <p className="muted mono">{this.state.err}</p>
-          <p className="muted">Try Home, or hard-refresh. Your saves are still in this device’s vault.</p>
+          <p className="muted">Try Home, or hard-refresh. Your permanent cloud is still safe on the server.</p>
           <div className="actions" style={{ marginTop: 16 }}>
             <a className="btn btn-ink" href="/dashboard#home">
               Home
@@ -61,6 +61,12 @@ export function DashboardPage() {
       console.error('Failed to apply TikTok profile', e)
     }
   }, [])
+
+  // Pull permanent cloud whenever dashboard opens while logged in
+  useEffect(() => {
+    if (!user) return
+    void hydrateCloudFromRemote()
+  }, [user?.id])
 
   useEffect(() => {
     if (user) return

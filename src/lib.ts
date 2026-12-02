@@ -2,7 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DEMO_TIKTOK_PROFILE, isLibraryPost, type TikTokProfile, type TikTokVideo } from './fixtures'
 import { generateTotpSecret, verifyTotp } from './totp'
 import { hashPassword, packPassword, verifyPassword } from './crypto'
-import { archiveToUserCloud, deleteCloudFiles, loadRemoteCloudIndex, resolvePlayableUrl } from './mediaStore'
+import {
+  archiveToUserCloud,
+  deleteCloudFiles,
+  loadRemoteCloudIndex,
+  resolvePlayableUrl,
+} from './mediaStore'
 
 export function useHash() {
   const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
@@ -95,6 +100,10 @@ export type SavedVideo = TikTokVideo & {
   sourceRemoved: boolean
   sizeMB: number
   ownerId: string
+  /** Permanent Vercel Blob URL when archived */
+  permanentPlayUrl?: string
+  permanentCoverUrl?: string
+  remoteSynced?: boolean
 }
 
 type AccountVault = {
@@ -170,11 +179,24 @@ function persist(vault: Vault) {
   }
 }
 
+function scrubBlobUrls(v: SavedVideo): SavedVideo {
+  const clean = { ...v }
+  if (clean.playUrl?.startsWith('blob:')) clean.playUrl = clean.permanentPlayUrl || undefined
+  if (clean.downloadUrl?.startsWith('blob:')) clean.downloadUrl = clean.permanentPlayUrl || clean.playUrl
+  if (clean.coverUrl?.startsWith('blob:')) clean.coverUrl = clean.permanentCoverUrl || undefined
+  if (Array.isArray(clean.images)) {
+    clean.images = clean.images.filter((u) => u && !u.startsWith('blob:'))
+  }
+  return clean
+}
+
 function toPublic(vault: Vault): PublicState {
   if (!vault.sessionUserId) return { user: null, saved: [] }
   const acc = vault.accounts[vault.sessionUserId]
   if (!acc) return { user: null, saved: [] }
-  const saved = acc.saved.filter((v) => !v.ownerId || v.ownerId === acc.user.id)
+  const saved = acc.saved
+    .filter((v) => !v.ownerId || v.ownerId === acc.user.id)
+    .map(scrubBlobUrls)
   return { user: acc.user, saved }
 }
 
@@ -227,7 +249,7 @@ function upsertAccount(user: User, saved?: SavedVideo[]) {
       ...vault.accounts,
       [key]: {
         user,
-        saved: nextSaved.filter((v) => !v.ownerId || v.ownerId === user.id),
+        saved: nextSaved.filter((v) => !v.ownerId || v.ownerId === user.id).map(scrubBlobUrls),
       },
     },
   }
@@ -293,6 +315,114 @@ export type SignInResult = 'ok' | 'not_found' | 'bad_password'
 export type SignUpResult = 'ok' | 'bad_password' | { ok: true; authCode: string }
 
 let pendingTotpSecret: string | null = null
+let hydrating = false
+
+/** Pull permanent cloud + metadata from server into local vault (never lose saves). */
+export async function hydrateCloudFromRemote(): Promise<void> {
+  const session = requireUser()
+  if (!session || hydrating) return
+  hydrating = true
+  try {
+    const remote = await loadRemoteCloudIndex(session.acc.user.id)
+    if (!remote || !Object.keys(remote).length) return
+
+    const byId = new Map(session.acc.saved.map((s) => [s.videoId, s]))
+    let changed = false
+
+    for (const [videoId, item] of Object.entries(remote)) {
+      const files = item.files || {}
+      const videoUrl = files.video || files['video.mp4'] || files['video.bin']
+      const coverUrl = files.cover || files['cover.jpg'] || files['cover.webp'] || files['cover.png']
+      const existing = byId.get(videoId)
+
+      if (existing) {
+        let next = { ...existing }
+        if (videoUrl && (existing.playUrl?.startsWith('blob:') || !existing.permanentPlayUrl)) {
+          next.playUrl = videoUrl
+          next.downloadUrl = videoUrl
+          next.permanentPlayUrl = videoUrl
+          next.remoteSynced = true
+          changed = true
+        }
+        if (coverUrl && (existing.coverUrl?.startsWith('blob:') || !existing.permanentCoverUrl)) {
+          next.coverUrl = coverUrl
+          next.permanentCoverUrl = coverUrl
+          changed = true
+        }
+        byId.set(videoId, scrubBlobUrls(next))
+      } else if (item.meta && typeof item.meta === 'object') {
+        // Restore save that only exists on remote (localStorage wiped)
+        const m = item.meta as Partial<SavedVideo>
+        const restored: SavedVideo = {
+          videoId,
+          caption: m.caption || 'Restored from cloud',
+          username: m.username || 'unknown',
+          authorName: m.authorName || m.username || 'unknown',
+          publishedAt: m.publishedAt || new Date().toISOString(),
+          views: m.views || 0,
+          duration: m.duration || 0,
+          link: m.link || '',
+          playUrl: videoUrl || m.playUrl,
+          downloadUrl: videoUrl || m.downloadUrl || m.playUrl,
+          coverUrl: coverUrl || m.coverUrl,
+          images: m.images,
+          mediaType: m.mediaType || 'video',
+          hue: m.hue || 200,
+          savedAt: m.savedAt || new Date().toISOString(),
+          sourceRemoved: false,
+          sizeMB: m.sizeMB || 4,
+          ownerId: session.acc.user.id,
+          permanentPlayUrl: videoUrl,
+          permanentCoverUrl: coverUrl,
+          remoteSynced: true,
+        }
+        byId.set(videoId, scrubBlobUrls(restored))
+        changed = true
+      } else if (videoUrl) {
+        // Minimal restore from files only
+        const restored: SavedVideo = {
+          videoId,
+          caption: 'Restored from cloud',
+          username: 'unknown',
+          authorName: 'unknown',
+          publishedAt: new Date().toISOString(),
+          views: 0,
+          duration: 0,
+          link: '',
+          playUrl: videoUrl,
+          downloadUrl: videoUrl,
+          coverUrl,
+          mediaType: 'video',
+          hue: 200,
+          savedAt: new Date().toISOString(),
+          sourceRemoved: false,
+          sizeMB: 4,
+          ownerId: session.acc.user.id,
+          permanentPlayUrl: videoUrl,
+          permanentCoverUrl: coverUrl,
+          remoteSynced: true,
+        }
+        byId.set(videoId, restored)
+        changed = true
+      }
+    }
+
+    if (changed) {
+      const saved = Array.from(byId.values()).sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+      commit({
+        ...vault,
+        accounts: {
+          ...vault.accounts,
+          [session.key]: { user: session.acc.user, saved },
+        },
+      })
+    }
+  } catch (e) {
+    console.warn('cloud hydrate failed', e)
+  } finally {
+    hydrating = false
+  }
+}
 
 export const actions = {
   async signUpEmail(name: string, email: string, password: string): Promise<SignUpResult> {
@@ -310,6 +440,7 @@ export const actions = {
         }
       }
       commit({ ...vault, sessionUserId: key })
+      void hydrateCloudFromRemote()
       return 'ok'
     }
     const authCode = generateAuthCode()
@@ -357,6 +488,7 @@ export const actions = {
       }
     }
     commit({ ...vault, sessionUserId: key })
+    void hydrateCloudFromRemote()
     return 'ok'
   },
 
@@ -462,6 +594,7 @@ export const actions = {
       sourceRemoved: false,
       sizeMB: estimateSizeMB({ ...v, mediaType, images }),
       ownerId: acc.user.id,
+      remoteSynced: false,
     }
     commit({
       ...vault,
@@ -470,24 +603,51 @@ export const actions = {
         [key]: { user: acc.user, saved: [entry, ...acc.saved] },
       },
     })
-    void archiveToUserCloud(acc.user.id, v.videoId, {
-      playUrl: v.playUrl,
-      downloadUrl: v.downloadUrl,
-      coverUrl: v.coverUrl,
-      images: v.images,
-    }).then((archived) => {
-      if (!archived.remoteSynced && !archived.archivedParts.length) return
+
+    const meta = {
+      videoId: entry.videoId,
+      caption: entry.caption,
+      username: entry.username,
+      authorName: entry.authorName,
+      publishedAt: entry.publishedAt,
+      views: entry.views,
+      duration: entry.duration,
+      link: entry.link,
+      mediaType: entry.mediaType,
+      hue: entry.hue,
+      savedAt: entry.savedAt,
+      sizeMB: entry.sizeMB,
+      ownerId: entry.ownerId,
+    }
+
+    void archiveToUserCloud(
+      acc.user.id,
+      v.videoId,
+      {
+        playUrl: v.playUrl,
+        downloadUrl: v.downloadUrl,
+        coverUrl: v.coverUrl,
+        images: v.images,
+      },
+      meta,
+    ).then((archived) => {
       const session2 = requireUser()
       if (!session2) return
+      const permanentPlay = archived.remoteUrls?.video || (archived.playUrl?.startsWith('http') ? archived.playUrl : undefined)
+      const permanentCover =
+        archived.remoteUrls?.cover || (archived.coverUrl?.startsWith('http') ? archived.coverUrl : undefined)
       const items = session2.acc.saved.map((s) => {
         if (s.videoId !== v.videoId) return s
-        return {
+        return scrubBlobUrls({
           ...s,
-          playUrl: archived.playUrl || s.playUrl,
-          downloadUrl: archived.downloadUrl || s.downloadUrl,
-          coverUrl: archived.coverUrl || s.coverUrl,
-          images: archived.images || s.images,
-        }
+          playUrl: permanentPlay || s.playUrl,
+          downloadUrl: permanentPlay || s.downloadUrl,
+          coverUrl: permanentCover || s.coverUrl,
+          images: archived.images?.length ? archived.images : s.images,
+          permanentPlayUrl: permanentPlay || s.permanentPlayUrl,
+          permanentCoverUrl: permanentCover || s.permanentCoverUrl,
+          remoteSynced: archived.remoteSynced,
+        })
       })
       commit({
         ...vault,
@@ -552,21 +712,30 @@ export function downloadVideo(v: SavedVideo, selected?: { photos?: number[]; vid
         ? selected.photos.filter((i) => i >= 0 && i < photos.length)
         : photos.map((_, i) => i)
     pickPhotos.forEach((i) => {
-      triggerDownload(photos[i], `${base}_${un}_photo_${i + 1}.jpg`)
+      const src = photos[i]
+      if (src && !src.startsWith('blob:')) triggerDownload(src, `${base}_${un}_photo_${i + 1}.jpg`)
     })
-    const wantVideo = selected ? !!selected.video : !!v.playUrl
-    if (wantVideo && (v.playUrl || v.downloadUrl)) {
-      triggerDownload(v.downloadUrl || v.playUrl || '', `${base}_${un}_video.mp4`)
+    const wantVideo = selected ? !!selected.video : !!(v.permanentPlayUrl || v.playUrl)
+    const vid = v.permanentPlayUrl || v.downloadUrl || v.playUrl
+    if (wantVideo && vid && !vid.startsWith('blob:')) {
+      triggerDownload(vid, `${base}_${un}_video.mp4`)
     }
     return
   }
 
-  const src = v.downloadUrl || v.playUrl
-  if (!src) {
-    alert('No file stored yet. Paste the TikTok link again and Save.')
+  const src = v.permanentPlayUrl || v.downloadUrl || v.playUrl
+  if (!src || src.startsWith('blob:')) {
+    // Try async resolve then download
+    void resolvePlayableUrl(session.acc.user.id, v.videoId, 'video', src).then((url) => {
+      if (!url) {
+        alert('File not in permanent cloud yet. Re-save this TikTok link once to archive it forever.')
+        return
+      }
+      triggerDownload(url, `${base}_${un}.mp4`)
+    })
     return
   }
   triggerDownload(src, `${base}_${un}.mp4`)
 }
 
-export { resolvePlayableUrl, loadRemoteCloudIndex } from './mediaStore'
+export { resolvePlayableUrl, loadRemoteCloudIndex, hydrateCloudFromRemote as hydrateCloud }
