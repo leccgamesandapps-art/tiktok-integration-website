@@ -1,12 +1,8 @@
 /**
- * Keepclip durable media cloud (client side).
- *
- * Architecture (Google-Drive style):
- * - IndexedDB  = fast local cache on this device
- * - Vercel Blob = permanent remote store (never expires unless user deletes)
- * - On every save we upload real bytes to Blob under users/{ownerId}/{videoId}/
- * - On login / dashboard open we pull remote index + files so any device sees the same cloud
- * - Play / Download always prefer: local IDB → permanent Blob URL → original CDN
+ * Keepclip durable media cloud (client).
+ * - IndexedDB = local cache
+ * - Vercel Blob = permanent remote (never expires unless user deletes)
+ * - Never persist blob: URLs as the only play source
  */
 
 const DB_NAME = 'keepclip-cloud-v1'
@@ -18,9 +14,7 @@ function idb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
-      if (!db.objectStoreNames.contains(STORE)) {
-        db.createObjectStore(STORE)
-      }
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -71,7 +65,6 @@ export async function getCloudObjectUrl(
 }
 
 export async function deleteCloudFiles(ownerId: string, videoId: string): Promise<void> {
-  // Local IDB
   try {
     const db = await idb()
     await new Promise<void>((resolve, reject) => {
@@ -81,8 +74,7 @@ export async function deleteCloudFiles(ownerId: string, videoId: string): Promis
       req.onsuccess = () => {
         const cursor = req.result
         if (!cursor) return
-        const k = String(cursor.key)
-        if (k.startsWith(`${ownerId}::${videoId}::`)) cursor.delete()
+        if (String(cursor.key).startsWith(`${ownerId}::${videoId}::`)) cursor.delete()
         cursor.continue()
       }
       tx.oncomplete = () => resolve()
@@ -91,8 +83,6 @@ export async function deleteCloudFiles(ownerId: string, videoId: string): Promis
   } catch {
     /* ignore */
   }
-
-  // Remote Blob (best-effort)
   try {
     await fetch('/api/cloud/delete', {
       method: 'POST',
@@ -100,23 +90,31 @@ export async function deleteCloudFiles(ownerId: string, videoId: string): Promis
       body: JSON.stringify({ ownerId, videoId }),
     })
   } catch {
-    /* ignore – user already removed metadata */
+    /* ignore */
   }
 }
 
 async function fetchAsBlob(src: string): Promise<Blob | null> {
   if (!src || !/^https?:\/\//i.test(src)) return null
   try {
-    // Prefer our proxy so TikTok CDN + CORS work
     const proxy = `/api/tiktok/download?src=${encodeURIComponent(src)}&name=media.bin`
     const res = await fetch(proxy)
     if (!res.ok) return null
     const blob = await res.blob()
-    if (!blob.size) return null
-    return blob
+    return blob.size ? blob : null
   } catch {
     return null
   }
+}
+
+function isPermanentUrl(url?: string) {
+  if (!url || !/^https?:\/\//i.test(url)) return false
+  if (url.startsWith('blob:')) return false
+  return (
+    url.includes('blob.vercel-storage.com') ||
+    url.includes('public.blob.vercel-storage.com') ||
+    url.includes('vercel-storage.com')
+  )
 }
 
 export type ArchiveResult = {
@@ -129,10 +127,6 @@ export type ArchiveResult = {
   remoteUrls?: Record<string, string>
 }
 
-/**
- * Download media from TikTok CDN (via proxy) into this device's cloud (IndexedDB)
- * AND push permanent copies to Vercel Blob so the same account works on every device.
- */
 export async function archiveToUserCloud(
   ownerId: string,
   videoId: string,
@@ -142,44 +136,46 @@ export async function archiveToUserCloud(
     coverUrl?: string
     images?: string[]
   },
+  meta?: Record<string, unknown>,
 ): Promise<ArchiveResult> {
   const archivedParts: string[] = []
-  let playUrl = media.playUrl
-  let downloadUrl = media.downloadUrl || media.playUrl
-  let coverUrl = media.coverUrl
-  const images = [...(media.images || [])]
+  // Keep original https sources for remote upload (never send blob:)
+  const origPlay = media.playUrl && !media.playUrl.startsWith('blob:') ? media.playUrl : undefined
+  const origDl =
+    media.downloadUrl && !media.downloadUrl.startsWith('blob:') ? media.downloadUrl : origPlay
+  const origCover = media.coverUrl && !media.coverUrl.startsWith('blob:') ? media.coverUrl : undefined
+  const origImages = (media.images || []).filter((u) => u && !u.startsWith('blob:'))
 
-  const videoSrc = media.playUrl || media.downloadUrl
+  let playUrl = origPlay
+  let downloadUrl = origDl || origPlay
+  let coverUrl = origCover
+  const images = [...origImages]
+
+  // Local IDB cache
+  const videoSrc = origPlay || origDl
   if (videoSrc) {
     const blob = await fetchAsBlob(videoSrc)
     if (blob) {
       await putCloudFile(ownerId, videoId, 'video', blob)
       archivedParts.push('video')
-      const local = URL.createObjectURL(blob)
-      playUrl = local
-      downloadUrl = local
     }
   }
-
-  if (media.coverUrl) {
-    const blob = await fetchAsBlob(media.coverUrl)
+  if (origCover) {
+    const blob = await fetchAsBlob(origCover)
     if (blob) {
       await putCloudFile(ownerId, videoId, 'cover', blob)
       archivedParts.push('cover')
-      coverUrl = URL.createObjectURL(blob)
     }
   }
-
   for (let i = 0; i < images.length; i++) {
     const blob = await fetchAsBlob(images[i])
     if (blob) {
       await putCloudFile(ownerId, videoId, `img_${i}`, blob)
       archivedParts.push(`img_${i}`)
-      images[i] = URL.createObjectURL(blob)
     }
   }
 
-  // Multi-device permanent store
+  // Permanent remote Blob
   let remoteSynced = false
   let remoteUrls: Record<string, string> = {}
   try {
@@ -190,18 +186,37 @@ export async function archiveToUserCloud(
         ownerId,
         videoId,
         media: {
-          playUrl: media.playUrl,
-          downloadUrl: media.downloadUrl,
-          coverUrl: media.coverUrl,
-          images: media.images,
+          playUrl: origPlay,
+          downloadUrl: origDl,
+          coverUrl: origCover,
+          images: origImages,
         },
+        meta: meta || null,
       }),
     })
     if (res.ok) {
-      const json = (await res.json()) as { ok?: boolean; files?: Record<string, string> }
-      if (json.ok && json.files) {
+      const json = (await res.json()) as {
+        ok?: boolean
+        files?: Record<string, string>
+        skipped?: boolean
+      }
+      if (json.ok && json.files && Object.keys(json.files).length) {
         remoteSynced = true
         remoteUrls = json.files
+        // Prefer permanent https URLs for vault (never blob:)
+        if (json.files.video) {
+          playUrl = json.files.video
+          downloadUrl = json.files.video
+        }
+        if (json.files.cover) coverUrl = json.files.cover
+        const imgKeys = Object.keys(json.files)
+          .filter((k) => k.startsWith('img_'))
+          .sort()
+        if (imgKeys.length) {
+          for (let i = 0; i < imgKeys.length; i++) {
+            images[i] = json.files[imgKeys[i]]
+          }
+        }
       }
     }
   } catch {
@@ -211,19 +226,16 @@ export async function archiveToUserCloud(
   return { playUrl, downloadUrl, coverUrl, images, archivedParts, remoteSynced, remoteUrls }
 }
 
-/**
- * Resolve best playable URL in priority order:
- * 1. Local IndexedDB blob URL (fastest)
- * 2. Permanent Vercel Blob URL (works on any device)
- * 3. Original CDN / stored fallback
- */
 export async function resolvePlayableUrl(
   ownerId: string,
   videoId: string,
   part: string,
   fallback?: string,
 ): Promise<string | undefined> {
-  // 1) Local IDB
+  // 1) Permanent URL already stored
+  if (fallback && isPermanentUrl(fallback)) return fallback
+
+  // 2) Local IDB
   try {
     const local = await getCloudObjectUrl(ownerId, videoId, part)
     if (local) return local
@@ -231,7 +243,7 @@ export async function resolvePlayableUrl(
     /* continue */
   }
 
-  // 2) Remote permanent Blob
+  // 3) Remote permanent Blob
   try {
     const res = await fetch(
       `/api/cloud/get?ownerId=${encodeURIComponent(ownerId)}&videoId=${encodeURIComponent(videoId)}`,
@@ -239,14 +251,14 @@ export async function resolvePlayableUrl(
     if (res.ok) {
       const json = (await res.json()) as { ok?: boolean; files?: Record<string, string> }
       if (json.ok && json.files) {
-        // Match part: video.mp4, cover.jpg, img_0.webp …
         const match =
+          json.files[part] ||
           json.files[`${part}.mp4`] ||
           json.files[`${part}.jpg`] ||
           json.files[`${part}.webp`] ||
           json.files[`${part}.png`] ||
           json.files[`${part}.bin`] ||
-          Object.entries(json.files).find(([k]) => k.startsWith(`${part}.`))?.[1]
+          Object.entries(json.files).find(([k]) => k === part || k.startsWith(`${part}.`))?.[1]
         if (match) return match
       }
     }
@@ -254,39 +266,35 @@ export async function resolvePlayableUrl(
     /* continue */
   }
 
-  // 3) Original
-  return fallback
+  // 4) Fallback only if still http(s) and not blob:
+  if (fallback && /^https?:\/\//i.test(fallback) && !fallback.startsWith('blob:')) return fallback
+  return undefined
 }
 
-/**
- * Pull remote cloud index for this user and (optionally) hydrate local IDB.
- * Call on login / dashboard open so every device sees the same files.
- */
+export type RemoteCloudItem = {
+  files: Record<string, string>
+  meta?: Record<string, unknown>
+}
+
 export async function loadRemoteCloudIndex(
   ownerId: string,
-): Promise<Record<string, Record<string, string>>> {
+): Promise<Record<string, RemoteCloudItem>> {
   try {
     const res = await fetch(`/api/cloud/get?ownerId=${encodeURIComponent(ownerId)}`)
     if (!res.ok) return {}
     const json = (await res.json()) as {
       ok?: boolean
-      files?: Record<string, string>
+      items?: Record<string, RemoteCloudItem>
       index?: Record<string, Record<string, string>>
     }
-    // Prefer full index if server returns it
-    if (json.index && typeof json.index === 'object') return json.index
-    // Fallback: group flat files by videoId
-    if (json.files) {
-      const grouped: Record<string, Record<string, string>> = {}
-      for (const [pathname, url] of Object.entries(json.files)) {
-        // users/{ownerId}/{videoId}/{part.ext}  or just {part.ext} when videoId filtered
-        const parts = pathname.split('/')
-        const videoId = parts.length >= 3 ? parts[parts.length - 2] : 'unknown'
-        const file = parts[parts.length - 1]
-        if (!grouped[videoId]) grouped[videoId] = {}
-        grouped[videoId][file] = url
+    if (json.items && typeof json.items === 'object') return json.items
+    // Legacy flat index
+    if (json.index) {
+      const out: Record<string, RemoteCloudItem> = {}
+      for (const [vid, files] of Object.entries(json.index)) {
+        out[vid] = { files }
       }
-      return grouped
+      return out
     }
   } catch {
     /* ignore */

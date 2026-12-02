@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Multi-device permanent cloud put (Google-Drive style).
- * Downloads TikTok media once and stores permanent public Blob URLs
- * under users/{ownerId}/{videoId}/…
- * Also maintains a merged index so older saves never disappear.
+ * Permanent cloud put (Google-Drive style).
+ * Stores real media bytes under users/{ownerId}/{videoId}/…
+ * and merges full save metadata into users/{ownerId}/index.json
+ * so libraries never vanish across days/devices.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -17,8 +17,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       ok: false,
       skipped: true,
-      error:
-        'Server cloud not configured (set CLOUD_READ_WRITE_TOKEN (or BLOB_READ_WRITE_TOKEN) on Vercel for multi-device sync). On-device cloud still works.',
+      error: 'CLOUD_READ_WRITE_TOKEN not set on Vercel',
     })
   }
 
@@ -26,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const ownerId = String(body?.ownerId || '')
   const videoId = String(body?.videoId || '')
   const media = body?.media || {}
+  const meta = body?.meta || null
 
   if (!ownerId || !videoId) {
     return res.status(400).json({ ok: false, error: 'ownerId and videoId required' })
@@ -33,20 +33,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const { put, list } = await import('@vercel/blob')
-
     const saved: Record<string, string> = {}
 
     async function store(part: string, src: string) {
       if (!src || !/^https?:\/\//i.test(src)) return
+      // Skip already-permanent vercel blob urls (no re-download)
+      if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) {
+        saved[part] = src
+        return
+      }
       const upstream = await fetch(src, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           Referer: 'https://www.tiktok.com/',
+          Accept: '*/*',
         },
       })
       if (!upstream.ok) return
       const buf = Buffer.from(await upstream.arrayBuffer())
+      if (!buf.length) return
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
       const ext = contentType.includes('png')
         ? 'png'
@@ -78,37 +84,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // ─── Proper merge of the user index (never overwrite older saves) ───
-    const indexPath = `users/${ownerId}/index.json`
-    let index: { updatedAt: string; items: Record<string, Record<string, string>> } = {
-      updatedAt: new Date().toISOString(),
-      items: {},
+    // Rebuild index from listed blobs + metadata
+    type IndexItem = {
+      files: Record<string, string>
+      meta?: Record<string, unknown>
+      updatedAt: string
     }
+    const indexPath = `users/${ownerId}/index.json`
+    let items: Record<string, IndexItem> = {}
 
     try {
-      // Prefer listing existing blobs for this user and rebuild a clean index
       const listed = await list({ prefix: `users/${ownerId}/`, token })
-      const rebuilt: Record<string, Record<string, string>> = {}
       for (const b of listed.blobs) {
-        // users/{ownerId}/{videoId}/{part.ext}
         const segs = b.pathname.split('/')
         if (segs.length < 4) continue
         const vid = segs[2]
         const file = segs[3]
         if (file === 'index.json') continue
-        if (!rebuilt[vid]) rebuilt[vid] = {}
-        rebuilt[vid][file] = b.url
+        if (!items[vid]) items[vid] = { files: {}, updatedAt: new Date().toISOString() }
+        const part = file.replace(/\.[^.]+$/, '')
+        items[vid].files[part] = b.url
+        items[vid].files[file] = b.url
       }
-      // Apply the just-saved item
-      rebuilt[videoId] = { ...(rebuilt[videoId] || {}), ...saved }
-      index.items = rebuilt
     } catch {
-      // Fallback: just the current item
-      index.items = { [videoId]: saved }
+      /* continue with empty */
     }
 
-    index.updatedAt = new Date().toISOString()
+    // Apply just-saved files
+    const prev = items[videoId] || { files: {}, updatedAt: new Date().toISOString() }
+    const files = { ...prev.files }
+    for (const [part, url] of Object.entries(saved)) {
+      files[part] = url
+    }
+    items[videoId] = {
+      files,
+      meta: meta || prev.meta || undefined,
+      updatedAt: new Date().toISOString(),
+    }
 
+    const index = { version: 2, updatedAt: new Date().toISOString(), items }
     await put(indexPath, JSON.stringify(index), {
       access: 'public',
       contentType: 'application/json',
@@ -117,7 +131,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       allowOverwrite: true,
     })
 
-    return res.status(200).json({ ok: true, files: saved, index: index.items })
+    return res.status(200).json({ ok: true, files: saved, item: items[videoId], index: items })
   } catch (err) {
     console.error('cloud put error', err)
     return res.status(500).json({ ok: false, error: 'Cloud put failed' })
