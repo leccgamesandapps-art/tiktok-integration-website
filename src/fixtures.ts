@@ -116,6 +116,7 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: true, username: null, videoId: m2[1], link: url.toString() }
   }
 
+  // Short links (vt/vm) — server expands them
   if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com' || url.pathname.length > 1) {
     return { ok: true, username: null, videoId: null, link: url.toString() }
   }
@@ -127,18 +128,42 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
   const parsed = parseTikTokLink(link)
   if (!parsed.ok) throw new Error(parsed.reason)
 
-  const res = await fetch(`/api/tiktok/resolve?url=${encodeURIComponent(parsed.link)}`)
-  const data = (await res.json()) as {
-    ok: boolean
-    error?: string
-    video?: TikTokVideo
+  let lastError = 'Could not load this TikTok link.'
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 45000)
+      const res = await fetch(`/api/tiktok/resolve?url=${encodeURIComponent(parsed.link)}`, {
+        signal: controller.signal,
+      })
+      clearTimeout(timer)
+      const data = (await res.json()) as {
+        ok: boolean
+        error?: string
+        video?: TikTokVideo
+      }
+
+      if (res.ok && data.ok && data.video) {
+        return data.video
+      }
+      lastError = data.error || lastError
+      // retry on transient server failures
+      if (res.status >= 500 || /timeout|timed out|failed to resolve/i.test(lastError)) {
+        await new Promise((r) => setTimeout(r, 600 * attempt))
+        continue
+      }
+      throw new Error(lastError)
+    } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') {
+        lastError = 'Request timed out. Try again — photo posts can take a few seconds.'
+      } else if (e instanceof Error) {
+        lastError = e.message
+      }
+      await new Promise((r) => setTimeout(r, 600 * attempt))
+    }
   }
 
-  if (!res.ok || !data.ok || !data.video) {
-    throw new Error(data.error || 'Could not load this TikTok link.')
-  }
-
-  return data.video
+  throw new Error(lastError)
 }
 
 export function videoById(id: string): TikTokVideo | undefined {
