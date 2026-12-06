@@ -312,7 +312,7 @@
 
 .detail {
   display: grid;
-  grid-template-columns: minmax(200px, 280px) 1fr;
+  grid-template-columns: minmax(200px, 320px) 1fr;
   gap: clamp(18px, 3vw, 32px);
   align-items: start;
 }
@@ -529,6 +529,11 @@
   line-height: 1.5;
 }
 
+.player {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
 .player video,
 .player img {
   width: 100%;
@@ -536,6 +541,44 @@
   background: #0f0d0b;
   max-height: 70vh;
   object-fit: contain;
+}
+
+/* Library gallery navigator */
+.gallery-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gallery-count {
+  font-size: 0.9rem;
+  min-width: 5.5rem;
+  text-align: center;
+}
+.gallery-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 2px 0 4px;
+}
+.gallery-dots .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  cursor: pointer;
+  transition: transform 0.15s, background 0.15s;
+}
+.gallery-dots .dot.on {
+  background: var(--accent);
+  transform: scale(1.25);
+}
+.gallery-dots .dot:hover {
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
 }
 
 @media (max-width: 720px) {
