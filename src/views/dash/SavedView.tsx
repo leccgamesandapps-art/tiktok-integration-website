@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { IconBack, IconDownload, IconExternal, IconPlay, IconTrash } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
 import { Poster } from '../../components/Poster'
@@ -19,6 +19,10 @@ import {
 } from '../../lib'
 
 type Sort = 'saved' | 'published'
+
+type GallerySlide =
+  | { kind: 'image'; src: string; index: number }
+  | { kind: 'video'; src: string }
 
 export function SavedView() {
   const { saved } = useStore()
@@ -108,7 +112,7 @@ export function SavedView() {
                 <div className="lib-body">
                   <span className="mono dim">
                     {lib
-                      ? `Library · ${imgCount} photo${imgCount === 1 ? '' : 's'}${v.playUrl ? ' + video' : ''}`
+                      ? `Library · ${imgCount} photo${imgCount === 1 ? '' : 's'}${v.playUrl || v.permanentPlayUrl ? ' + video' : ''}`
                       : v.remoteSynced || v.permanentPlayUrl
                         ? 'Video · permanent cloud'
                         : 'Video'}
@@ -177,7 +181,7 @@ function DownloadPicker({ video, onClose }: { video: SavedVideo | null; onClose:
     <Modal open onClose={onClose} title="Download library">
       <p className="muted">Choose which files to download from this saved post.</p>
       <div className="actions" style={{ flexDirection: 'column', alignItems: 'stretch', marginTop: 12 }}>
-        {photos.map((src, i) => (
+        {photos.map((_src, i) => (
           <label key={i} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <input
               type="checkbox"
@@ -259,9 +263,17 @@ export function SavedDetailView({ hash }: { hash: string }) {
   const { user, saved } = useStore()
   const id = hash.replace(/^saved_/, '')
   const video = saved.find((v) => v.videoId === id || savedHash(v) === hash)
+
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [resolvedImages, setResolvedImages] = useState<string[]>([])
   const [playSrc, setPlaySrc] = useState<string | undefined>(undefined)
   const [coverSrc, setCoverSrc] = useState<string | undefined>(undefined)
   const [loadingMedia, setLoadingMedia] = useState(true)
+
+  // Reset slide when opening another save
+  useEffect(() => {
+    setSlideIndex(0)
+  }, [video?.videoId])
 
   useEffect(() => {
     if (!video || !user) {
@@ -271,8 +283,35 @@ export function SavedDetailView({ hash }: { hash: string }) {
     let cancelled = false
     setLoadingMedia(true)
     const ownerId = video.ownerId || user.id
+    const rawImages = (video.images || []).filter((u) => u && !u.startsWith('blob:'))
+
     ;(async () => {
       try {
+        // Resolve every image (permanent Blob / IDB / original)
+        const imgs: string[] = []
+        const count = Math.max(rawImages.length, 0)
+        // Also try cloud img_0 … img_N even if local array empty (rehydrate)
+        const tryCount = Math.max(count, 12)
+        for (let i = 0; i < tryCount; i++) {
+          const fallback = rawImages[i]
+          const resolved = await resolvePlayableUrl(
+            ownerId,
+            video.videoId,
+            `img_${i}`,
+            fallback,
+          )
+          if (resolved) imgs.push(resolved)
+          else if (i < count && fallback) imgs.push(fallback)
+          else if (i >= count && !resolved) break
+        }
+        // Deduplicate while keeping order
+        const seen = new Set<string>()
+        const unique = imgs.filter((u) => {
+          if (seen.has(u)) return false
+          seen.add(u)
+          return true
+        })
+
         const play =
           video.permanentPlayUrl ||
           (await resolvePlayableUrl(
@@ -289,18 +328,50 @@ export function SavedDetailView({ hash }: { hash: string }) {
             'cover',
             video.coverUrl?.startsWith('blob:') ? undefined : video.coverUrl,
           ))
+
         if (!cancelled) {
+          setResolvedImages(unique.length ? unique : rawImages)
           setPlaySrc(play)
-          setCoverSrc(cover || video.coverUrl)
+          setCoverSrc(cover || video.coverUrl || unique[0])
         }
       } finally {
         if (!cancelled) setLoadingMedia(false)
       }
     })()
+
     return () => {
       cancelled = true
     }
   }, [video?.videoId, user?.id])
+
+  const lib = video ? isLibraryPost(video) : false
+
+  const slides: GallerySlide[] = useMemo(() => {
+    if (!video) return []
+    const out: GallerySlide[] = []
+    const imgs = resolvedImages.length ? resolvedImages : (video.images || []).filter((u) => u && !u.startsWith('blob:'))
+    imgs.forEach((src, index) => out.push({ kind: 'image', src, index }))
+    // Include video slide when this library has a real video (duration > 0 or permanent play)
+    const hasVideo =
+      !!(playSrc || video.permanentPlayUrl || (video.playUrl && !video.playUrl.startsWith('blob:'))) &&
+      (video.duration > 0 || !lib)
+    if (hasVideo && (playSrc || video.permanentPlayUrl || video.playUrl)) {
+      out.push({
+        kind: 'video',
+        src: playSrc || video.permanentPlayUrl || video.playUrl || '',
+      })
+    }
+    return out
+  }, [video, resolvedImages, playSrc, lib])
+
+  // Clamp index when slides change
+  useEffect(() => {
+    if (slides.length === 0) {
+      setSlideIndex(0)
+      return
+    }
+    if (slideIndex >= slides.length) setSlideIndex(slides.length - 1)
+  }, [slides.length, slideIndex])
 
   if (!video) {
     return (
@@ -318,8 +389,9 @@ export function SavedDetailView({ hash }: { hash: string }) {
     )
   }
 
-  const lib = isLibraryPost(video)
-  const images = video.images || []
+  const current = slides[slideIndex]
+  const total = slides.length
+  const photoCount = resolvedImages.length || video.images?.length || 0
 
   return (
     <section className="view rise">
@@ -332,30 +404,97 @@ export function SavedDetailView({ hash }: { hash: string }) {
       </h1>
 
       <div className="detail">
-        <div className="player">
-          {lib && images.length ? (
-            <img src={images[0] || coverSrc || video.coverUrl} alt="" />
-          ) : loadingMedia ? (
+        <div className="player is-playing">
+          {loadingMedia ? (
             <div className="skel skel-poster" style={{ aspectRatio: '16/9', minHeight: 180 }} />
-          ) : playSrc ? (
-            <video src={playSrc} controls playsInline poster={coverSrc || video.coverUrl} />
-          ) : (
+          ) : total === 0 ? (
             <div className="empty" style={{ maxWidth: '100%' }}>
               <p>
-                Media is not in permanent cloud yet (old TikTok link expired). Paste the same TikTok link again and Save
-                once — it will archive forever.
+                Media is missing from permanent cloud (old links expired). Paste the same TikTok link again and Save once
+                to archive the full library forever.
               </p>
               <a className="btn btn-ink" href="#link">
                 Re-save link
               </a>
             </div>
+          ) : current?.kind === 'video' ? (
+            <video
+              key={current.src}
+              src={current.src}
+              controls
+              playsInline
+              poster={coverSrc || video.coverUrl}
+            />
+          ) : current?.kind === 'image' ? (
+            <img
+              key={current.src}
+              src={current.src}
+              alt={`Photo ${current.index + 1} of ${photoCount}`}
+            />
+          ) : (
+            <Poster {...video} removed={video.sourceRemoved} />
+          )}
+
+          {total > 1 && (
+            <div className="gallery-nav" role="navigation" aria-label="Library slides">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={slideIndex <= 0}
+                onClick={() => setSlideIndex((i) => Math.max(0, i - 1))}
+                aria-label="Previous"
+              >
+                ‹ Prev
+              </button>
+              <span className="mono dim gallery-count">
+                {slideIndex + 1} / {total}
+                {current?.kind === 'video' ? ' · video' : current?.kind === 'image' ? ' · photo' : ''}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                disabled={slideIndex >= total - 1}
+                onClick={() => setSlideIndex((i) => Math.min(total - 1, i + 1))}
+                aria-label="Next"
+              >
+                Next ›
+              </button>
+            </div>
+          )}
+
+          {total > 1 && (
+            <div className="gallery-dots" aria-hidden>
+              {slides.map((s, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={i === slideIndex ? 'dot on' : 'dot'}
+                  onClick={() => setSlideIndex(i)}
+                  title={s.kind === 'video' ? 'Video' : `Photo ${i + 1}`}
+                />
+              ))}
+            </div>
           )}
         </div>
+
         <div className="detail-info">
           <dl className="facts">
             <div>
+              <dt>Type</dt>
+              <dd>
+                {lib
+                  ? `Library · ${photoCount} photo${photoCount === 1 ? '' : 's'}${playSrc || video.permanentPlayUrl ? ' + video' : ''}`
+                  : 'Video'}
+              </dd>
+            </div>
+            <div>
               <dt>By</dt>
-              <dd>@{video.username}</dd>
+              <dd>
+                @{video.username}
+                {video.authorName && video.authorName !== video.username ? (
+                  <span className="dim"> · {video.authorName}</span>
+                ) : null}
+              </dd>
             </div>
             <div>
               <dt>Published</dt>
@@ -365,7 +504,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
               <dt>Saved</dt>
               <dd>{fmtDateTime(video.savedAt)}</dd>
             </div>
-            {video.duration ? (
+            {video.duration > 0 ? (
               <div>
                 <dt>Duration</dt>
                 <dd>{fmtDuration(video.duration)}</dd>
@@ -377,7 +516,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
             </div>
             <div>
               <dt>Cloud</dt>
-              <dd>{video.remoteSynced || video.permanentPlayUrl || playSrc ? 'Permanent' : 'Local only'}</dd>
+              <dd>{video.remoteSynced || video.permanentPlayUrl || playSrc || resolvedImages.length ? 'Permanent' : 'Local only'}</dd>
             </div>
           </dl>
           <div className="actions">
