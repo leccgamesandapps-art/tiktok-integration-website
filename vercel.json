@@ -19,6 +19,8 @@
     { "source": "/dashboard/", "destination": "/dashboard.html" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/admin/", "destination": "/admin.html" },
+    { "source": "/discord", "destination": "/discord.html" },
+    { "source": "/discord/", "destination": "/discord.html" },
     { "source": "/safety", "destination": "/safety/index.html" },
     { "source": "/safety/", "destination": "/safety/index.html" },
     { "source": "/index", "destination": "/index.html" }

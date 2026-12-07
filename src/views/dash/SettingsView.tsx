@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type CSSProperties, type ReactNode } from 'react'
 import { Avatar } from '../../components/Brand'
 import { IconLogout } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
@@ -6,6 +6,8 @@ import { toast } from '../../components/Toast'
 import { actions, fmtCount, fmtDate, useStore } from '../../lib'
 import { otpauthUrl, totpQrImageUrl } from '../../totp'
 import { ConnectButton } from './HomeView'
+
+const DISCORD_INVITE = 'https://discord.gg/z5Xa3AqWeY'
 
 const rowStyle: CSSProperties = {
   display: 'block',
@@ -52,6 +54,31 @@ export function SettingsView() {
   const [verifyErr, setVerifyErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [showBackup, setShowBackup] = useState(false)
+  const [discord, setDiscord] = useState<{
+    linked: boolean
+    discordUsername?: string | null
+    discordUserId?: string | null
+  } | null>(null)
+
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    fetch(`/api/discord/status?keepclipUserId=${encodeURIComponent(user.id)}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (!cancelled && j?.ok) {
+          setDiscord({
+            linked: !!j.linked,
+            discordUsername: j.discordUsername,
+            discordUserId: j.discordUserId,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id])
 
   if (!user) return null
   const t = user.tiktok
@@ -140,6 +167,43 @@ export function SettingsView() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>Discord</h2>
+          <span className={`badge ${discord?.linked ? '' : 'badge-warn'}`}>
+            {discord?.linked ? 'Connected' : 'Not connected'}
+          </span>
+        </div>
+        <p className="muted" style={{ marginTop: 8 }}>
+          Link Discord to verify membership and unlock server-linked features. Get a code with{' '}
+          <code className="mono">/keepclip connect</code> in our server.
+        </p>
+        {discord?.linked ? (
+          <div style={{ marginTop: 12 }}>
+            <Fact label="Discord">
+              {discord.discordUsername ? `@${discord.discordUsername}` : discord.discordUserId || 'Linked'}
+            </Fact>
+            <div className="actions" style={{ marginTop: 8 }}>
+              <a className="btn btn-sm btn-ghost" href="/discord#connect">
+                Manage link
+              </a>
+              <a className="btn btn-sm btn-ink" href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
+                Open server
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className="actions" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+            <a className="btn btn-ink" href="/discord#connect">
+              Connect to Discord
+            </a>
+            <a className="btn btn-ghost" href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
+              Discord server
+            </a>
+          </div>
+        )}
       </div>
 
       <div className="panel" style={{ marginTop: 16 }}>
