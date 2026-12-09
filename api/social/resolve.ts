@@ -62,9 +62,9 @@ function parseIg(raw: string) {
   if (host !== 'instagram.com' && host !== 'instagr.am') {
     return { ok: false as const, error: 'Use an Instagram post or reel link.' }
   }
-  const m = url.pathname.match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/)
+  const m = url.pathname.match(/\/(?:p|reel|reels|tv|share)\/([A-Za-z0-9_-]+)/)
   const shortcode = m ? m[1] : null
-  const kind = url.pathname.includes('/reel') ? 'reel' : url.pathname.includes('/tv') ? 'tv' : 'p'
+  const kind = url.pathname.includes('/reel') ? 'reel' : url.pathname.includes('/tv') ? 'tv' : url.pathname.includes('/share') ? 'share' : 'p'
   const link = shortcode ? `https://www.instagram.com/${kind}/${shortcode}/` : url.toString()
   return { ok: true as const, shortcode, username: null as string | null, link, platform: 'instagram' as const }
 }
@@ -102,7 +102,17 @@ function parseThreads(raw: string) {
       platform: 'threads' as const,
     }
   }
-  return { ok: false as const, error: 'Use a public Threads /@user/post/… or /t/… link.' }
+  const mShare = url.pathname.match(/\/share\/([A-Za-z0-9_-]+)/)
+  if (mShare) {
+    return {
+      ok: true as const,
+      username: null as string | null,
+      shortcode: mShare[1],
+      link: `https://www.threads.net/share/${mShare[1]}`,
+      platform: 'threads' as const,
+    }
+  }
+  return { ok: false as const, error: 'Use a public Threads /@user/post/…, /t/…, or /share/… link.' }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

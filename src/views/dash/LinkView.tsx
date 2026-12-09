@@ -3,8 +3,10 @@ import { IconArchive, IconBack, IconBookmark, IconCheck, IconExternal } from '..
 import { Poster } from '../../components/Poster'
 import { toast } from '../../components/Toast'
 import {
+  detectPlatform,
   isLibraryPost,
   lookupAnyLink,
+  parseAnyLink,
   parseInstagramLink,
   parseThreadsLink,
   parseTikTokLink,
@@ -43,18 +45,22 @@ export function LinkView() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const p = parseForPlatform(platform, value)
+    // Auto-detect the platform from the pasted link so any share type just works.
+    const detected = detectPlatform(value)
+    const effective = detected || platform
+    const p = detected ? parseAnyLink(value) : parseForPlatform(platform, value)
     if (!p.ok) return setErr(p.reason)
+    if (detected && detected !== platform) setPlatform(detected)
     sessionStorage.setItem(PENDING_KEY, p.link)
-    sessionStorage.setItem(PENDING_PLATFORM, platform)
-    go(resultHash(platform))
+    sessionStorage.setItem(PENDING_PLATFORM, effective)
+    go(resultHash(effective))
   }
 
   const placeholder =
     platform === 'instagram'
-      ? 'https://www.instagram.com/p/… or /reel/…'
+      ? 'https://www.instagram.com/p/… or /reel/… or /share/…'
       : platform === 'threads'
-        ? 'https://www.threads.net/@user/post/…'
+        ? 'https://www.threads.net/@user/post/… or /share/…'
         : 'https://www.tiktok.com/@creator/video/… or /photo/…'
 
   return (
@@ -101,9 +107,9 @@ export function LinkView() {
           <strong>Paste here</strong>
           <span>
             {platform === 'threads'
-              ? 'Public /@user/post/… — always saved as a library'
+              ? 'Public /@user/post/…, /t/…, or /share/… — always saved as a library'
               : platform === 'instagram'
-                ? 'Public /p/, /reel/, /tv/ — always saved as a library'
+                ? 'Public /p/, /reel/, /tv/, or /share/… — always saved as a library'
                 : 'Video or photo carousel — both work'}
           </span>
         </div>

@@ -154,9 +154,9 @@ export function parseInstagramLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Use an Instagram post or reel link.' }
   }
 
-  const m = url.pathname.match(/\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/)
+  const m = url.pathname.match(/\/(?:p|reel|reels|tv|share)\/([A-Za-z0-9_-]+)/)
   if (m) {
-    const kind = url.pathname.includes('/reel') ? 'reel' : url.pathname.includes('/tv') ? 'tv' : 'p'
+    const kind = url.pathname.includes('/reel') ? 'reel' : url.pathname.includes('/tv') ? 'tv' : url.pathname.includes('/share') ? 'share' : 'p'
     return {
       ok: true,
       username: null,
@@ -166,7 +166,7 @@ export function parseInstagramLink(raw: string): LinkParseResult {
     }
   }
 
-  return { ok: false, reason: 'Use a public Instagram /p/, /reel/, or /tv/ link.' }
+  return { ok: false, reason: 'Use a public Instagram /p/, /reel/, /tv/, or /share/ link.' }
 }
 
 export function parseThreadsLink(raw: string): LinkParseResult {
@@ -207,7 +207,18 @@ export function parseThreadsLink(raw: string): LinkParseResult {
     }
   }
 
-  return { ok: false, reason: 'Use a public Threads /@user/post/… or /t/… link.' }
+  const mShare = url.pathname.match(/\/share\/([A-Za-z0-9_-]+)/)
+  if (mShare) {
+    return {
+      ok: true,
+      username: null,
+      videoId: mShare[1],
+      link: `https://www.threads.net/share/${mShare[1]}`,
+      platform: 'threads',
+    }
+  }
+
+  return { ok: false, reason: 'Use a public Threads /@user/post/…, /t/…, or /share/… link.' }
 }
 
 export function parseAnyLink(raw: string): LinkParseResult {
