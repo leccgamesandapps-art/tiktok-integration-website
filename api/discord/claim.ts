@@ -76,7 +76,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       contentType: 'application/json',
       token,
       addRandomSuffix: false,
-      allowOverwrite: true,
     })
     await put(
       `discord/users/${data.discordUserId}.json`,
@@ -94,7 +93,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         contentType: 'application/json',
         token,
         addRandomSuffix: false,
-        allowOverwrite: true,
       },
     )
     await put(
@@ -110,7 +108,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         contentType: 'application/json',
         token,
         addRandomSuffix: false,
-        allowOverwrite: true,
       },
     )
 

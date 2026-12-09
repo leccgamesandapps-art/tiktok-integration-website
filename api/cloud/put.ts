@@ -37,7 +37,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     async function store(part: string, src: string) {
       if (!src || !/^https?:\/\//i.test(src)) return
-      // Skip already-permanent vercel blob urls (no re-download)
       if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) {
         saved[part] = src
         return
@@ -69,7 +68,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         contentType,
         token,
         addRandomSuffix: false,
-        allowOverwrite: true,
       })
       saved[part] = blob.url
     }
@@ -84,7 +82,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // Rebuild index from listed blobs + metadata
     type IndexItem = {
       files: Record<string, string>
       meta?: Record<string, unknown>
@@ -110,7 +107,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       /* continue with empty */
     }
 
-    // Apply just-saved files
     const prev = items[videoId] || { files: {}, updatedAt: new Date().toISOString() }
     const files = { ...prev.files }
     for (const [part, url] of Object.entries(saved)) {
@@ -128,7 +124,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       contentType: 'application/json',
       token,
       addRandomSuffix: false,
-      allowOverwrite: true,
     })
 
     return res.status(200).json({ ok: true, files: saved, item: items[videoId], index: items })
