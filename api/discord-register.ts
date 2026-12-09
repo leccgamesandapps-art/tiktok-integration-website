@@ -6,17 +6,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') return res.status(204).end()
 
   const secret = process.env.DISCORD_BOT_API_SECRET || ''
-  const auth = String(req.headers.authorization || '')
+  const botToken = process.env.DISCORD_BOT_TOKEN || ''
+  const auth = String(req.headers.authorization || '').trim()
   const q = typeof req.query.secret === 'string' ? req.query.secret : ''
-  if (!secret || (auth !== `Bearer ${secret}` && q !== secret)) {
-    return res.status(401).json({ ok: false, error: 'Unauthorized' })
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+
+  const okAuth =
+    (secret && (bearer === secret || q === secret)) ||
+    (botToken && bearer === botToken)
+
+  if (!okAuth) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Unauthorized',
+      hint: 'Use Authorization: Bearer <DISCORD_BOT_API_SECRET or DISCORD_BOT_TOKEN>',
+    })
   }
 
-  const token = process.env.DISCORD_BOT_TOKEN
+  const token = botToken
   const clientId = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID
   const guildId = process.env.DISCORD_GUILD_ID || '1579496280995012728'
   if (!token || !clientId) {
-    return res.status(503).json({ ok: false, error: 'Set DISCORD_BOT_TOKEN and DISCORD_CLIENT_ID' })
+    return res.status(503).json({ ok: false, error: 'Set DISCORD_BOT_TOKEN and DISCORD_CLIENT_ID on Vercel' })
   }
 
   const body = [
