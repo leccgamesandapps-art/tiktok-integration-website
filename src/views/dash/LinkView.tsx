@@ -2,50 +2,82 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { IconArchive, IconBack, IconBookmark, IconCheck, IconExternal } from '../../components/Icons'
 import { Poster } from '../../components/Poster'
 import { toast } from '../../components/Toast'
-import { isImagePost, lookupTikTokVideo, parseTikTokLink, type TikTokVideo } from '../../fixtures'
+import {
+  isLibraryPost,
+  lookupAnyLink,
+  parseInstagramLink,
+  parseTikTokLink,
+  platformOf,
+  type Platform,
+  type TikTokVideo,
+} from '../../fixtures'
 import { actions, fmtCount, fmtDateTime, go, openTikTok, savedHash, useStore } from '../../lib'
 
 const PENDING_KEY = 'keepclip.pendingLink'
+const PENDING_PLATFORM = 'keepclip.pendingPlatform'
 const PREVIEW_KEY = 'keepclip.previewVideo'
 
-const EXAMPLES = [
+const TT_EXAMPLES = [
   'https://www.tiktok.com/@kestrel.field/video/7312200398817460522',
   'https://www.tiktok.com/@theo.restores/video/7301948822150432042',
 ]
 
 export function LinkView() {
+  const [platform, setPlatform] = useState<Platform>('tiktok')
   const [value, setValue] = useState('')
   const [err, setErr] = useState('')
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const p = parseTikTokLink(value)
+    const p = platform === 'instagram' ? parseInstagramLink(value) : parseTikTokLink(value)
     if (!p.ok) return setErr(p.reason)
     sessionStorage.setItem(PENDING_KEY, p.link)
-    go('link_tiktoklink')
+    sessionStorage.setItem(PENDING_PLATFORM, platform)
+    go(platform === 'instagram' ? 'link_instagramlink' : 'link_tiktoklink')
   }
 
   return (
     <section className="view rise">
       <div className="link-hero">
         <p className="kicker">Link</p>
-        <h1 className="view-title">Paste a TikTok link</h1>
+        <h1 className="view-title">Paste a link</h1>
         <p className="muted">
-          From TikTok: Share → Copy link. Works for <strong>videos</strong> and <strong>photo posts</strong>. Each link
-          becomes its own cloud entry.
+          Save <strong>TikTok</strong> or <strong>Instagram</strong> posts to your cloud. Instagram saves are always a{' '}
+          <strong>library</strong> (images, video, or both).
         </p>
+      </div>
+
+      <div className="seg" role="group" aria-label="Source" style={{ marginBottom: 16 }}>
+        <button type="button" className={platform === 'tiktok' ? 'on' : ''} onClick={() => setPlatform('tiktok')}>
+          TikTok
+        </button>
+        <button
+          type="button"
+          className={platform === 'instagram' ? 'on' : ''}
+          onClick={() => setPlatform('instagram')}
+        >
+          Instagram
+        </button>
       </div>
 
       <div className="link-steps">
         <div className="link-step">
           <span className="n">01</span>
           <strong>Copy link</strong>
-          <span>Open the TikTok post → Share → Copy link</span>
+          <span>
+            {platform === 'instagram'
+              ? 'Open the post or reel → Share → Copy link'
+              : 'Open the TikTok post → Share → Copy link'}
+          </span>
         </div>
         <div className="link-step">
           <span className="n">02</span>
           <strong>Paste here</strong>
-          <span>Video or photo carousel — both work</span>
+          <span>
+            {platform === 'instagram'
+              ? 'Public /p/, /reel/, /tv/ — always saved as a library'
+              : 'Video or photo carousel — both work'}
+          </span>
         </div>
         <div className="link-step">
           <span className="n">03</span>
@@ -62,8 +94,12 @@ export function LinkView() {
             setValue(e.target.value)
             setErr('')
           }}
-          placeholder="https://www.tiktok.com/@creator/video/… or /photo/…"
-          aria-label="TikTok link"
+          placeholder={
+            platform === 'instagram'
+              ? 'https://www.instagram.com/p/… or /reel/…'
+              : 'https://www.tiktok.com/@creator/video/… or /photo/…'
+          }
+          aria-label={platform === 'instagram' ? 'Instagram link' : 'TikTok link'}
           inputMode="url"
         />
         <button type="submit" className="btn btn-accent">
@@ -72,14 +108,16 @@ export function LinkView() {
       </form>
       {err && <p className="field-error">{err}</p>}
 
-      <div className="examples">
-        <span className="mono dim">Try one:</span>
-        {EXAMPLES.map((ex) => (
-          <button key={ex} type="button" className="chip mono" onClick={() => setValue(ex)}>
-            {ex.replace('https://www.tiktok.com/', '')}
-          </button>
-        ))}
-      </div>
+      {platform === 'tiktok' && (
+        <div className="examples">
+          <span className="mono dim">Try one:</span>
+          {TT_EXAMPLES.map((ex) => (
+            <button key={ex} type="button" className="chip mono" onClick={() => setValue(ex)}>
+              {ex.replace('https://www.tiktok.com/', '')}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -93,8 +131,9 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
   useEffect(() => {
     let cancelled = false
     const fromStore = sessionStorage.getItem(PENDING_KEY)
+    const plat = (sessionStorage.getItem(PENDING_PLATFORM) as Platform | null) || undefined
     let link = fromStore || ''
-    if (!link && linkFromHash && linkFromHash !== 'tiktoklink') {
+    if (!link && linkFromHash && linkFromHash !== 'tiktoklink' && linkFromHash !== 'instagramlink') {
       try {
         link = decodeURIComponent(linkFromHash)
       } catch {
@@ -102,20 +141,20 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
       }
     }
     if (!link) {
-      setErr('No TikTok link found. Paste a link first.')
+      setErr('No link found. Paste a link first.')
       return
     }
     setVideo(null)
     setErr('')
     setImgIndex(0)
-    lookupTikTokVideo(link)
+    lookupAnyLink(link, plat)
       .then((v) => {
         if (cancelled) return
         setVideo(v)
         sessionStorage.setItem(PREVIEW_KEY, JSON.stringify(v))
       })
       .catch((e: Error) => {
-        if (!cancelled) setErr(e.message || 'Could not load this TikTok link.')
+        if (!cancelled) setErr(e.message || 'Could not load this link.')
       })
     return () => {
       cancelled = true
@@ -124,16 +163,17 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
 
   const isSaved = video ? saved.find((s) => s.videoId === video.videoId) : undefined
   const images = video?.images || []
-  const photo = video ? isImagePost(video) : false
+  const lib = video ? isLibraryPost(video) : false
+  const plat = video ? platformOf(video) : 'tiktok'
 
   return (
     <section className="view rise">
       <a className="back" href="#link">
         <IconBack size={16} /> New link
       </a>
-      <p className="kicker">TikTok details</p>
+      <p className="kicker">{plat === 'instagram' ? 'Instagram details' : 'TikTok details'}</p>
       <h1 className="view-title" style={{ maxWidth: '18ch' }}>
-        {video ? (photo ? 'Photo post' : 'Video') : 'Loading…'}
+        {video ? (lib ? 'Library' : 'Video') : 'Loading…'}
       </h1>
 
       {err ? (
@@ -154,12 +194,9 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
         </div>
       ) : (
         <div className="detail">
-          {photo && images.length > 0 ? (
+          {lib && images.length > 0 ? (
             <div className="player is-playing">
-              <img
-                src={images[imgIndex] || video.coverUrl}
-                alt={`Photo ${imgIndex + 1} of ${images.length}`}
-              />
+              <img src={images[imgIndex] || video.coverUrl} alt={`Photo ${imgIndex + 1} of ${images.length}`} />
               {images.length > 1 && (
                 <div className="actions" style={{ marginTop: 10, justifyContent: 'center' }}>
                   <button
@@ -190,8 +227,16 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
           <div className="detail-info">
             <dl className="facts">
               <div>
+                <dt>Source</dt>
+                <dd>{plat === 'instagram' ? 'Instagram' : 'TikTok'}</dd>
+              </div>
+              <div>
                 <dt>Type</dt>
-                <dd>{photo ? `Photos · ${images.length}` : 'Video'}</dd>
+                <dd>
+                  {lib
+                    ? `Library · ${images.length} photo${images.length === 1 ? '' : 's'}${video.playUrl ? ' + video' : ''}`
+                    : 'Video'}
+                </dd>
               </div>
               <div>
                 <dt>Caption</dt>
@@ -207,10 +252,12 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                 <dt>Published</dt>
                 <dd>{fmtDateTime(video.publishedAt)}</dd>
               </div>
-              <div>
-                <dt>Views</dt>
-                <dd>{fmtCount(video.views)}</dd>
-              </div>
+              {plat === 'tiktok' && (
+                <div>
+                  <dt>Views</dt>
+                  <dd>{fmtCount(video.views)}</dd>
+                </div>
+              )}
             </dl>
             <div className="actions">
               {isSaved ? (
@@ -223,14 +270,20 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                   className="btn btn-accent"
                   onClick={() => {
                     actions.save(video)
-                    toast(photo ? 'Photos saved to your cloud' : 'Saved to your Keepclip cloud')
+                    toast(
+                      plat === 'instagram'
+                        ? 'Instagram library saved to your cloud'
+                        : lib
+                          ? 'Photos saved to your cloud'
+                          : 'Saved to your Keepclip cloud',
+                    )
                   }}
                 >
                   <IconBookmark /> Save to cloud
                 </button>
               )}
               <button type="button" className="btn btn-ghost" onClick={() => openTikTok(video.link)}>
-                <IconExternal /> View on TikTok
+                <IconExternal /> View on {plat === 'instagram' ? 'Instagram' : 'TikTok'}
               </button>
             </div>
             {isSaved && (
