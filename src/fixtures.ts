@@ -261,23 +261,24 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
   throw new Error(lastError)
 }
 
-export async function lookupInstagramPost(link: string): Promise<TikTokVideo> {
-  const parsed = parseInstagramLink(link)
+async function lookupSocialPost(link: string, platform: 'instagram' | 'threads'): Promise<TikTokVideo> {
+  const parsed = platform === 'instagram' ? parseInstagramLink(link) : parseThreadsLink(link)
   if (!parsed.ok) throw new Error(parsed.reason)
 
-  let lastError = 'Could not load this Instagram link.'
+  let lastError = `Could not load this ${platform === 'threads' ? 'Threads' : 'Instagram'} link.`
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 45000)
-      const res = await fetch(`/api/instagram/resolve?url=${encodeURIComponent(parsed.link)}`, {
-        signal: controller.signal,
-      })
+      const res = await fetch(
+        `/api/social/resolve?platform=${platform}&url=${encodeURIComponent(parsed.link)}`,
+        { signal: controller.signal },
+      )
       clearTimeout(timer)
       const data = (await res.json()) as { ok: boolean; error?: string; video?: TikTokVideo }
 
       if (res.ok && data.ok && data.video) {
-        return { ...data.video, platform: 'instagram', mediaType: 'library' }
+        return { ...data.video, platform, mediaType: 'library' }
       }
       lastError = data.error || lastError
       if (res.status >= 500 || /timeout|timed out|failed to resolve/i.test(lastError)) {
@@ -295,38 +296,12 @@ export async function lookupInstagramPost(link: string): Promise<TikTokVideo> {
   throw new Error(lastError)
 }
 
+export async function lookupInstagramPost(link: string): Promise<TikTokVideo> {
+  return lookupSocialPost(link, 'instagram')
+}
+
 export async function lookupThreadsPost(link: string): Promise<TikTokVideo> {
-  const parsed = parseThreadsLink(link)
-  if (!parsed.ok) throw new Error(parsed.reason)
-
-  let lastError = 'Could not load this Threads link.'
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 45000)
-      const res = await fetch(`/api/threads/resolve?url=${encodeURIComponent(parsed.link)}`, {
-        signal: controller.signal,
-      })
-      clearTimeout(timer)
-      const data = (await res.json()) as { ok: boolean; error?: string; video?: TikTokVideo }
-
-      if (res.ok && data.ok && data.video) {
-        return { ...data.video, platform: 'threads', mediaType: 'library' }
-      }
-      lastError = data.error || lastError
-      if (res.status >= 500 || /timeout|timed out|failed to resolve/i.test(lastError)) {
-        await new Promise((r) => setTimeout(r, 600 * attempt))
-        continue
-      }
-      throw new Error(lastError)
-    } catch (e) {
-      if (e instanceof Error && e.name === 'AbortError') lastError = 'Request timed out. Try again.'
-      else if (e instanceof Error) lastError = e.message
-      await new Promise((r) => setTimeout(r, 600 * attempt))
-    }
-  }
-
-  throw new Error(lastError)
+  return lookupSocialPost(link, 'threads')
 }
 
 export async function lookupAnyLink(link: string, platform?: Platform): Promise<TikTokVideo> {
