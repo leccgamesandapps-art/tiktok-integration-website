@@ -11,19 +11,6 @@ export const config = { maxDuration: 60 }
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
-function meta(html: string, prop: string): string | null {
-  const re1 = new RegExp(
-    `<meta[^>]+property=[\"']${prop}[\"'][^>]+content=[\"']([^\"']+)[\"']`,
-    'i',
-  )
-  const re2 = new RegExp(
-    `<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']${prop}[\"']`,
-    'i',
-  )
-  const m = html.match(re1) || html.match(re2)
-  return m ? decodeHtml(m[1]) : null
-}
-
 function decodeHtml(s: string): string {
   return s
     .replace(/&/g, '&')
@@ -34,6 +21,19 @@ function decodeHtml(s: string): string {
     .replace(/\\\//g, '/')
 }
 
+function meta(html: string, prop: string): string | null {
+  const re1 = new RegExp(
+    '<meta[^>]+property=["\']' + prop + '["\'][^>]+content=["\']([^"\']+)["\']',
+    'i',
+  )
+  const re2 = new RegExp(
+    '<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']' + prop + '["\']',
+    'i',
+  )
+  const m = html.match(re1) || html.match(re2)
+  return m ? decodeHtml(m[1]) : null
+}
+
 function collectImages(html: string): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -41,7 +41,7 @@ function collectImages(html: string): string[] {
     if (!u) return
     u = decodeHtml(u)
     if (!/^https?:\/\//i.test(u)) return
-    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\\.css|\\.js/i.test(u)) return
+    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\.css|\.js/i.test(u)) return
     if (seen.has(u)) return
     seen.add(u)
     out.push(u)
@@ -49,17 +49,18 @@ function collectImages(html: string): string[] {
   push(meta(html, 'og:image'))
   push(meta(html, 'og:image:secure_url'))
   push(meta(html, 'twitter:image'))
-  for (const m of html.matchAll(/\"display_url\"\\s*:\\s*\"(https:[^\"\\\\]+(?:\\\\u0026[^\"\\\\]*)*)\"/g)) {
+  // JSON fields sometimes present in HTML
+  for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
     push(m[1])
   }
-  for (const m of html.matchAll(/\"image_versions2\"[\\s\\S]{0,500}?\"url\"\\s*:\\s*\"(https:[^\"\\\\]+)/g)) {
+  for (const m of html.matchAll(/"image_versions2"[\s\S]{0,500}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
     push(m[1])
   }
   // embed / page img tags (scontent CDN)
-  for (const m of html.matchAll(/<img[^>]+src=[\"'](https:\/\/scontent[^\"']+)[\"']/gi)) {
+  for (const m of html.matchAll(/<img[^>]+src=["'](https:\/\/scontent[^"']+)["']/gi)) {
     push(m[1])
   }
-  for (const m of html.matchAll(/content=[\"'](https:\/\/scontent[^\"']+)[\"']/gi)) {
+  for (const m of html.matchAll(/content=["'](https:\/\/scontent[^"']+)["']/gi)) {
     push(m[1])
   }
   return out.slice(0, 20)
@@ -68,9 +69,9 @@ function collectImages(html: string): string[] {
 function collectVideo(html: string): string | null {
   const v = meta(html, 'og:video') || meta(html, 'og:video:secure_url')
   if (v) return v
-  const m = html.match(/\"video_versions\"[\\s\\S]{0,300}?\"url\"\\s*:\\s*\"(https:[^\"\\\\]+)/)
+  const m = html.match(/"video_versions"[\s\S]{0,300}?"url"\s*:\s*"(https:[^"\\]+)/)
   if (m) return decodeHtml(m[1])
-  const m2 = html.match(/\"video_url\"\\s*:\\s*\"(https:[^\"\\\\]+(?:\\\\u0026[^\"\\\\]*)*)\"/)
+  const m2 = html.match(/"video_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/)
   if (m2) return decodeHtml(m2[1])
   return null
 }
@@ -100,7 +101,6 @@ function parseIg(raw: string) {
       : url.pathname.includes('/share')
         ? 'share'
         : 'p'
-  // Canonical post URL works best for oembed + media endpoint
   const link =
     kind === 'share'
       ? `https://www.instagram.com/p/${shortcode}/`
@@ -127,7 +127,6 @@ function parseThreads(raw: string) {
       ok: true as const,
       username: mPost[1],
       shortcode: mPost[2],
-      // threads.net follows redirects more reliably for scrapers
       link: `https://www.threads.net/@${mPost[1]}/post/${mPost[2]}`,
       platform: 'threads' as const,
     }
@@ -148,7 +147,6 @@ function parseThreads(raw: string) {
       ok: true as const,
       username: null as string | null,
       shortcode: mShare[1],
-      // share on threads.net redirects to the real /@user/post/ page with og:image
       link: `https://www.threads.net/share/${mShare[1]}`,
       platform: 'threads' as const,
     }
@@ -181,8 +179,11 @@ async function igMediaUrl(shortcode: string): Promise<string | null> {
     })
     const loc = res.headers.get('location')
     if (loc && /^https?:\/\//i.test(loc) && /scontent|cdninstagram/i.test(loc)) return loc
-    // some runtimes auto-follow; if body is binary-ish we still have res.url
-    if (res.url && /scontent|cdninstagram/i.test(res.url) && res.url !== `https://www.instagram.com/p/${shortcode}/media/?size=l`) {
+    if (
+      res.url &&
+      /scontent|cdninstagram/i.test(res.url) &&
+      res.url !== `https://www.instagram.com/p/${shortcode}/media/?size=l`
+    ) {
       return res.url
     }
   } catch {
@@ -214,7 +215,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let playUrl: string | undefined
     let canonicalLink = parsed.link
 
-    // --- Instagram oembed (caption + thumb when available) ---
     if (platform === 'instagram') {
       try {
         const oe = await fetch(
@@ -241,11 +241,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // --- Main page fetch (mobile UA + follow redirects) ---
     const { finalUrl, html } = await fetchHtml(parsed.link)
     canonicalLink = finalUrl.split('?')[0] || parsed.link
 
-    // If Threads share redirected to /@user/post/, pick username
     if (platform === 'threads') {
       const mPost = finalUrl.match(/\/@([^/]+)\/post\/([A-Za-z0-9_-]+)/)
       if (mPost) {
@@ -266,7 +264,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!thumb) thumb = meta(html, 'og:image')
     if (thumb && !images.includes(thumb)) images.unshift(thumb)
 
-    // Username from og:title
     if (!parsed.username) {
       const title = meta(html, 'og:title') || ''
       const um = title.match(/@([\w.]+)/) || title.match(/^([\w.]+)\s/)
@@ -274,14 +271,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     authorName = authorName || username
 
-    // --- Instagram embed fallback (img tags on embed page) ---
     if (platform === 'instagram' && images.length === 0 && parsed.shortcode) {
       try {
         const { html: emb } = await fetchHtml(
           `https://www.instagram.com/p/${parsed.shortcode}/embed/`,
         )
-        const embImgs = collectImages(emb)
-        for (const u of embImgs) {
+        for (const u of collectImages(emb)) {
           if (!images.includes(u)) images.push(u)
         }
         if (!playUrl) playUrl = collectVideo(emb) || undefined
@@ -293,7 +288,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // --- Instagram /media/?size=l redirect = direct image URL ---
     if (platform === 'instagram' && images.length === 0 && parsed.shortcode) {
       const media = await igMediaUrl(parsed.shortcode)
       if (media) images.push(media)
