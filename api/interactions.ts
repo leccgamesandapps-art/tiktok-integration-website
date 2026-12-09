@@ -1,26 +1,24 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createPublicKey, verify } from 'node:crypto'
 
-/**
- * Discord HTTP Interactions endpoint (works on Vercel — no Gateway process).
- * Set Discord Developer Portal → Interactions Endpoint URL to:
- *   https://keepclip.vercel.app/api/interactions
- *
- * Env required:
- *   DISCORD_PUBLIC_KEY  (Application Public Key from Discord portal)
- *   CLOUD_READ_WRITE_TOKEN or BLOB_READ_WRITE_TOKEN
- * Optional:
- *   DISCORD_BOT_TOKEN (only if you call Discord REST from here later)
- */
 export const config = { maxDuration: 30 }
 
-const CLAIM_URL = 'https://keepclip.vercel.app/discord#connect'
+const SITE = 'https://keepclip.vercel.app'
+const CLAIM_URL = `${SITE}/discord#connect`
+const SETTINGS_URL = `${SITE}/dashboard#settings`
+const SIGNUP_URL = `${SITE}/start#signup`
 
 type Interaction = {
   type: number
-  id?: string
-  token?: string
-  data?: { name?: string; options?: Array<{ name: string; type: number; options?: unknown[] }> }
+  data?: {
+    name?: string
+    options?: Array<{
+      name: string
+      type: number
+      value?: string | number | boolean
+      options?: Array<{ name: string; type: number; value?: string | number | boolean }>
+    }>
+  }
   member?: { user?: { id: string; username: string; global_name?: string } }
   user?: { id: string; username: string; global_name?: string }
   guild_id?: string
@@ -47,12 +45,7 @@ function verifyDiscordRequest(req: VercelRequest, rawBody: string): boolean {
       format: 'der',
       type: 'spki',
     })
-    return verify(
-      null,
-      Buffer.from(timestamp + rawBody),
-      key,
-      Buffer.from(signature, 'hex'),
-    )
+    return verify(null, Buffer.from(timestamp + rawBody), key, Buffer.from(signature, 'hex'))
   } catch (err) {
     console.error('discord verify', err)
     return false
@@ -61,16 +54,50 @@ function verifyDiscordRequest(req: VercelRequest, rawBody: string): boolean {
 
 function actor(interaction: Interaction) {
   const u = interaction.member?.user || interaction.user
-  return {
-    id: u?.id || '',
-    username: u?.global_name || u?.username || 'user',
+  return { id: u?.id || '', username: u?.global_name || u?.username || 'user' }
+}
+
+function ephemeral(content: string) {
+  return { type: 4, data: { flags: 64, content } }
+}
+
+function publicReply(content: string) {
+  return { type: 4, data: { content } }
+}
+
+function blobToken() {
+  return process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
+}
+
+async function linkStatus(discordUserId: string) {
+  const token = blobToken()
+  if (!token) return { linked: false as const }
+  try {
+    const { list } = await import('@vercel/blob')
+    const listed = await list({ prefix: `discord/users/${discordUserId}.json`, token })
+    const blob = listed.blobs[0]
+    if (!blob?.url) return { linked: false as const }
+    const data = (await (await fetch(blob.url)).json()) as {
+      keepclipUserId?: string | null
+      discordUsername?: string
+      linkedAt?: string
+      claimed?: boolean
+    }
+    if (!data.keepclipUserId) return { linked: false as const, raw: data }
+    return {
+      linked: true as const,
+      keepclipUserId: data.keepclipUserId,
+      discordUsername: data.discordUsername || null,
+      linkedAt: data.linkedAt || null,
+    }
+  } catch {
+    return { linked: false as const }
   }
 }
 
 async function createPairCode(discordUserId: string, discordUsername: string, guildId?: string) {
-  const token = process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
-  if (!token) throw new Error('Blob storage not configured on Vercel')
-
+  const token = blobToken()
+  if (!token) throw new Error('Blob storage not configured')
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let code = ''
   const arr = new Uint8Array(8)
@@ -87,7 +114,6 @@ async function createPairCode(discordUserId: string, discordUsername: string, gu
     claimed: false,
     keepclipUserId: null as string | null,
   }
-
   const { put } = await import('@vercel/blob')
   await put(`discord/codes/${code}.json`, JSON.stringify(payload), {
     access: 'public',
@@ -104,37 +130,72 @@ async function createPairCode(discordUserId: string, discordUsername: string, gu
   return { code, expiresAt }
 }
 
-async function linkStatus(discordUserId: string) {
-  const token = process.env.CLOUD_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN
-  if (!token) return { linked: false }
-  try {
-    const { list } = await import('@vercel/blob')
-    const listed = await list({ prefix: `discord/users/${discordUserId}.json`, token })
-    const blob = listed.blobs[0]
-    if (!blob?.url) return { linked: false }
-    const data = (await (await fetch(blob.url)).json()) as {
-      keepclipUserId?: string
-      discordUsername?: string
-      linkedAt?: string
+async function disconnect(discordUserId: string) {
+  const token = blobToken()
+  if (!token) throw new Error('Blob not configured')
+  const st = await linkStatus(discordUserId)
+  if (!st.linked) return { wasLinked: false as const }
+  const { put } = await import('@vercel/blob')
+  const keepclipUserId = st.keepclipUserId
+  await put(
+    `discord/users/${discordUserId}.json`,
+    JSON.stringify({
+      discordUserId,
+      discordUsername: st.discordUsername,
+      keepclipUserId: null,
+      linkedAt: null,
+      disconnectedAt: new Date().toISOString(),
+      claimed: false,
+    }),
+    { access: 'public', contentType: 'application/json', token, addRandomSuffix: false },
+  )
+  if (keepclipUserId) {
+    await put(
+      `discord/keepclip/${keepclipUserId}.json`,
+      JSON.stringify({ keepclipUserId, discordUserId: null, disconnectedAt: new Date().toISOString() }),
+      { access: 'public', contentType: 'application/json', token, addRandomSuffix: false },
+    )
+  }
+  return { wasLinked: true as const, keepclipUserId }
+}
+
+function subOptions(interaction: Interaction) {
+  const sub = interaction.data?.options?.[0]
+  const map: Record<string, string> = {}
+  if (sub?.options) {
+    for (const o of sub.options) {
+      if (o.value != null) map[o.name] = String(o.value)
     }
-    return {
-      linked: !!data.keepclipUserId,
-      keepclipUserId: data.keepclipUserId || null,
-      discordUsername: data.discordUsername || null,
-      linkedAt: data.linkedAt || null,
-    }
-  } catch {
-    return { linked: false }
+  }
+  return map
+}
+
+async function lookupYourCode(ownerId: string, yourCode: string) {
+  const code = yourCode.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+  const token = blobToken()
+  if (!token) return null
+  const { list } = await import('@vercel/blob')
+  const listed = await list({ prefix: `share/yourcode/${ownerId}/${code}.json`, token })
+  const blob = listed.blobs[0]
+  if (!blob?.url) return null
+  return (await (await fetch(blob.url)).json()) as {
+    yourCode: string
+    shareCode?: string
+    shareUrl?: string
+    caption?: string
+    username?: string
+    mediaType?: string
+    images?: string[]
+    playUrl?: string
+    coverUrl?: string
+    permanentPlayUrl?: string
+    videoId?: string
   }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
-    return res.status(200).json({
-      ok: true,
-      service: 'keepclip-discord-interactions',
-      hint: 'Set Discord Interactions Endpoint URL to this path (POST).',
-    })
+    return res.status(200).json({ ok: true, service: 'keepclip-discord-interactions' })
   }
   if (req.method !== 'POST') return res.status(405).end()
 
@@ -150,85 +211,149 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'bad json' })
   }
 
-  // PING
-  if (interaction.type === 1) {
-    return res.status(200).json({ type: 1 })
-  }
+  if (interaction.type === 1) return res.status(200).json({ type: 1 })
 
-  // APPLICATION_COMMAND
   if (interaction.type === 2) {
     const root = String(interaction.data?.name || '').toLowerCase()
     const sub =
       interaction.data?.options && interaction.data.options[0]
-        ? String((interaction.data.options[0] as { name?: string }).name || '').toLowerCase()
+        ? String(interaction.data.options[0].name || '').toLowerCase()
         : ''
     const command = root === 'keepclip' ? sub || 'help' : root
     const user = actor(interaction)
+    const opts = subOptions(interaction)
 
+    // —— connect ——
     if (command === 'connect') {
+      const st = await linkStatus(user.id)
+      if (st.linked) {
+        return res.status(200).json(
+          ephemeral(
+            `You are **already connected** to Keepclip account \`${st.keepclipUserId}\`.\n` +
+              `Use **/keepclip disconnect** first if you want to link a different account.\n` +
+              `Manage link: ${SETTINGS_URL}`,
+          ),
+        )
+      }
       try {
         const { code, expiresAt } = await createPairCode(user.id, user.username, interaction.guild_id)
-        return res.status(200).json({
-          type: 4,
-          data: {
-            flags: 64, // ephemeral
-            content:
-              `**Keepclip connect code**\n` +
+        return res.status(200).json(
+          ephemeral(
+            `**Keepclip connect code**\n` +
               `\`${code}\`\n\n` +
-              `Open ${CLAIM_URL}\n` +
-              `Paste the code while signed in (expires <t:${Math.floor(new Date(expiresAt).getTime() / 1000)}:R>).`,
-          },
-        })
+              `**Have an account?** Paste the code here:\n${CLAIM_URL}\n` +
+              `Or open Settings: ${SETTINGS_URL}\n\n` +
+              `**No account yet?** Sign up first:\n${SIGNUP_URL}\n` +
+              `Then return to Settings / Discord connect.\n\n` +
+              `Code expires <t:${Math.floor(new Date(expiresAt).getTime() / 1000)}:R>.`,
+          ),
+        )
       } catch (err) {
         console.error('connect', err)
-        return res.status(200).json({
-          type: 4,
-          data: {
-            flags: 64,
-            content: 'Could not create a code. Server storage may not be configured yet.',
-          },
-        })
+        return res.status(200).json(ephemeral('Could not create a code. Server storage may not be ready.'))
       }
     }
 
+    // —— disconnect ——
+    if (command === 'disconnect') {
+      try {
+        const result = await disconnect(user.id)
+        if (!result.wasLinked) {
+          return res.status(200).json(
+            ephemeral(
+              `You are **not connected** to any Keepclip account.\n` +
+                `Run **/keepclip connect** to link one.\n` +
+                `Sign up: ${SIGNUP_URL} · Settings: ${SETTINGS_URL}`,
+            ),
+          )
+        }
+        return res.status(200).json(
+          ephemeral(
+            `Disconnected from Keepclip account \`${result.keepclipUserId}\`.\n` +
+              `Run **/keepclip connect** anytime to link again.`,
+          ),
+        )
+      } catch (err) {
+        console.error('disconnect', err)
+        return res.status(200).json(ephemeral('Could not disconnect. Try again later.'))
+      }
+    }
+
+    // —— verify ——
     if (command === 'verify' || command === 'status') {
       const st = await linkStatus(user.id)
       if (st.linked) {
-        return res.status(200).json({
-          type: 4,
-          data: {
-            flags: 64,
-            content: `Linked to Keepclip account \`${st.keepclipUserId}\`${st.linkedAt ? ` since ${st.linkedAt}` : ''}.`,
-          },
-        })
+        return res.status(200).json(
+          ephemeral(
+            `Linked to Keepclip \`${st.keepclipUserId}\`${st.linkedAt ? ` since ${st.linkedAt}` : ''}.\n` +
+              `Settings: ${SETTINGS_URL}`,
+          ),
+        )
       }
-      return res.status(200).json({
-        type: 4,
-        data: {
-          flags: 64,
-          content: `Not linked yet. Run **/keepclip connect**, then paste the code at ${CLAIM_URL}`,
-        },
-      })
+      return res.status(200).json(
+        ephemeral(
+          `Not linked.\n**/keepclip connect** → paste code at ${CLAIM_URL}\n` +
+            `No account? ${SIGNUP_URL}`,
+        ),
+      )
     }
 
+    // —— share ——
+    if (command === 'share') {
+      const targetName = (opts.username || opts.user || opts.discord_username || '').trim()
+      const yourCode = (opts.yourcode || opts.code || opts.your_code || '').trim()
+      if (!yourCode) {
+        return res.status(200).json(
+          ephemeral('Usage: `/keepclip share username:<discord name> yourcode:<code>`'),
+        )
+      }
+      const st = await linkStatus(user.id)
+      if (!st.linked || !st.keepclipUserId) {
+        return res.status(200).json(
+          ephemeral(
+            `Connect Keepclip first.\n**/keepclip connect** → ${CLAIM_URL}\n` +
+              `Then **/keepclip verify**, then share again.`,
+          ),
+        )
+      }
+      const item = await lookupYourCode(st.keepclipUserId, yourCode)
+      if (!item) {
+        return res.status(200).json(
+          ephemeral(
+            `YourCode \`${yourCode}\` was not found on your linked Keepclip account.\n` +
+              `In the website **Saved** list, open an item → **Share** → **Share to Discord** → save a YourCode.`,
+          ),
+        )
+      }
+      const shareUrl = item.shareUrl || (item.shareCode ? `${SITE}/share/${item.shareCode}` : SITE)
+      const kind = item.mediaType === 'library' || (item.images && item.images.length) ? 'Library' : 'Video'
+      const caption = (item.caption || 'Saved on Keepclip').slice(0, 180)
+      const who = targetName ? `for **${targetName}** ` : ''
+      const thumb = item.coverUrl || item.permanentPlayUrl || item.playUrl || (item.images && item.images[0]) || ''
+      let body =
+        `**Keepclip ${kind}** ${who}· YourCode \`${item.yourCode}\`\n` +
+        `${caption}\n` +
+        `${shareUrl}`
+      if (thumb) body += `\n${thumb}`
+      // Public channel reply so others can open the share URL
+      return res.status(200).json(publicReply(body))
+    }
+
+    // —— help ——
     if (command === 'help' || root === 'keepclip') {
-      return res.status(200).json({
-        type: 4,
-        data: {
-          flags: 64,
-          content:
-            '**Keepclip bot** (runs on keepclip.vercel.app)\n' +
-            '`/keepclip connect` — get a 15‑min pairing code\n' +
-            '`/keepclip verify` — check if your Discord is linked\n' +
-            `Claim page: ${CLAIM_URL}`,
-        },
-      })
+      return res.status(200).json(
+        ephemeral(
+          '**Keepclip bot** (`keepclip.vercel.app`)\n' +
+            '`/keepclip connect` — pair Discord ↔ Keepclip account\n' +
+            '`/keepclip verify` — check link\n' +
+            '`/keepclip disconnect` — unlink account\n' +
+            '`/keepclip share username:<name> yourcode:<code>` — post a saved item (YourCode from website Share)\n' +
+            `Share URL (different code): ${SITE}/share/<sharecode>`,
+        ),
+      )
     }
 
-    return res.status(200).json({
-      type: 4,
-      data: { flags: 64, content: 'Unknown command. Try `/keepclip connect`.' },
-    })
+    return res.status(200).json(ephemeral('Unknown command. Try `/keepclip help`.'))
   }
 
   return res.status(200).json({ type: 1 })
