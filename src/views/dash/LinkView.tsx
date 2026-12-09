@@ -6,7 +6,9 @@ import {
   isLibraryPost,
   lookupAnyLink,
   parseInstagramLink,
+  parseThreadsLink,
   parseTikTokLink,
+  platformLabel,
   platformOf,
   type Platform,
   type TikTokVideo,
@@ -22,6 +24,18 @@ const TT_EXAMPLES = [
   'https://www.tiktok.com/@theo.restores/video/7301948822150432042',
 ]
 
+function parseForPlatform(platform: Platform, value: string) {
+  if (platform === 'instagram') return parseInstagramLink(value)
+  if (platform === 'threads') return parseThreadsLink(value)
+  return parseTikTokLink(value)
+}
+
+function resultHash(platform: Platform) {
+  if (platform === 'instagram') return 'link_instagramlink'
+  if (platform === 'threads') return 'link_threadslink'
+  return 'link_tiktoklink'
+}
+
 export function LinkView() {
   const [platform, setPlatform] = useState<Platform>('tiktok')
   const [value, setValue] = useState('')
@@ -29,12 +43,19 @@ export function LinkView() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const p = platform === 'instagram' ? parseInstagramLink(value) : parseTikTokLink(value)
+    const p = parseForPlatform(platform, value)
     if (!p.ok) return setErr(p.reason)
     sessionStorage.setItem(PENDING_KEY, p.link)
     sessionStorage.setItem(PENDING_PLATFORM, platform)
-    go(platform === 'instagram' ? 'link_instagramlink' : 'link_tiktoklink')
+    go(resultHash(platform))
   }
+
+  const placeholder =
+    platform === 'instagram'
+      ? 'https://www.instagram.com/p/… or /reel/…'
+      : platform === 'threads'
+        ? 'https://www.threads.net/@user/post/…'
+        : 'https://www.tiktok.com/@creator/video/… or /photo/…'
 
   return (
     <section className="view rise">
@@ -42,12 +63,12 @@ export function LinkView() {
         <p className="kicker">Link</p>
         <h1 className="view-title">Paste a link</h1>
         <p className="muted">
-          Save <strong>TikTok</strong> or <strong>Instagram</strong> posts to your cloud. Instagram saves are always a{' '}
-          <strong>library</strong> (images, video, or both).
+          Save <strong>TikTok</strong>, <strong>Instagram</strong>, or <strong>Threads</strong> to your cloud. Instagram
+          &amp; Threads saves are always a <strong>library</strong> (images, video, or both).
         </p>
       </div>
 
-      <div className="seg" role="group" aria-label="Source" style={{ marginBottom: 16 }}>
+      <div className="seg" role="group" aria-label="Source" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
         <button type="button" className={platform === 'tiktok' ? 'on' : ''} onClick={() => setPlatform('tiktok')}>
           TikTok
         </button>
@@ -58,6 +79,9 @@ export function LinkView() {
         >
           Instagram
         </button>
+        <button type="button" className={platform === 'threads' ? 'on' : ''} onClick={() => setPlatform('threads')}>
+          Threads
+        </button>
       </div>
 
       <div className="link-steps">
@@ -65,18 +89,22 @@ export function LinkView() {
           <span className="n">01</span>
           <strong>Copy link</strong>
           <span>
-            {platform === 'instagram'
-              ? 'Open the post or reel → Share → Copy link'
-              : 'Open the TikTok post → Share → Copy link'}
+            {platform === 'threads'
+              ? 'Open the Threads post → Share → Copy link'
+              : platform === 'instagram'
+                ? 'Open the post or reel → Share → Copy link'
+                : 'Open the TikTok post → Share → Copy link'}
           </span>
         </div>
         <div className="link-step">
           <span className="n">02</span>
           <strong>Paste here</strong>
           <span>
-            {platform === 'instagram'
-              ? 'Public /p/, /reel/, /tv/ — always saved as a library'
-              : 'Video or photo carousel — both work'}
+            {platform === 'threads'
+              ? 'Public /@user/post/… — always saved as a library'
+              : platform === 'instagram'
+                ? 'Public /p/, /reel/, /tv/ — always saved as a library'
+                : 'Video or photo carousel — both work'}
           </span>
         </div>
         <div className="link-step">
@@ -94,12 +122,8 @@ export function LinkView() {
             setValue(e.target.value)
             setErr('')
           }}
-          placeholder={
-            platform === 'instagram'
-              ? 'https://www.instagram.com/p/… or /reel/…'
-              : 'https://www.tiktok.com/@creator/video/… or /photo/…'
-          }
-          aria-label={platform === 'instagram' ? 'Instagram link' : 'TikTok link'}
+          placeholder={placeholder}
+          aria-label={`${platformLabel(platform)} link`}
           inputMode="url"
         />
         <button type="submit" className="btn btn-accent">
@@ -133,7 +157,13 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
     const fromStore = sessionStorage.getItem(PENDING_KEY)
     const plat = (sessionStorage.getItem(PENDING_PLATFORM) as Platform | null) || undefined
     let link = fromStore || ''
-    if (!link && linkFromHash && linkFromHash !== 'tiktoklink' && linkFromHash !== 'instagramlink') {
+    if (
+      !link &&
+      linkFromHash &&
+      linkFromHash !== 'tiktoklink' &&
+      linkFromHash !== 'instagramlink' &&
+      linkFromHash !== 'threadslink'
+    ) {
       try {
         link = decodeURIComponent(linkFromHash)
       } catch {
@@ -171,7 +201,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
       <a className="back" href="#link">
         <IconBack size={16} /> New link
       </a>
-      <p className="kicker">{plat === 'instagram' ? 'Instagram details' : 'TikTok details'}</p>
+      <p className="kicker">{platformLabel(plat)} details</p>
       <h1 className="view-title" style={{ maxWidth: '18ch' }}>
         {video ? (lib ? 'Library' : 'Video') : 'Loading…'}
       </h1>
@@ -228,7 +258,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
             <dl className="facts">
               <div>
                 <dt>Source</dt>
-                <dd>{plat === 'instagram' ? 'Instagram' : 'TikTok'}</dd>
+                <dd>{platformLabel(plat)}</dd>
               </div>
               <div>
                 <dt>Type</dt>
@@ -271,8 +301,8 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                   onClick={() => {
                     actions.save(video)
                     toast(
-                      plat === 'instagram'
-                        ? 'Instagram library saved to your cloud'
+                      plat === 'instagram' || plat === 'threads'
+                        ? `${platformLabel(plat)} library saved to your cloud`
                         : lib
                           ? 'Photos saved to your cloud'
                           : 'Saved to your Keepclip cloud',
@@ -283,7 +313,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                 </button>
               )}
               <button type="button" className="btn btn-ghost" onClick={() => openTikTok(video.link)}>
-                <IconExternal /> View on {plat === 'instagram' ? 'Instagram' : 'TikTok'}
+                <IconExternal /> View on {platformLabel(plat)}
               </button>
             </div>
             {isSaved && (

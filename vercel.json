@@ -5,15 +5,10 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
-    "api/tiktok/resolve.ts": {
-      "maxDuration": 60
-    },
-    "api/instagram/resolve.ts": {
-      "maxDuration": 60
-    },
-    "api/cloud/put.ts": {
-      "maxDuration": 60
-    }
+    "api/tiktok/resolve.ts": { "maxDuration": 60 },
+    "api/instagram/resolve.ts": { "maxDuration": 60 },
+    "api/threads/resolve.ts": { "maxDuration": 60 },
+    "api/cloud/put.ts": { "maxDuration": 60 }
   },
   "rewrites": [
     { "source": "/start", "destination": "/start.html" },
