@@ -12,11 +12,18 @@ const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
 function decodeHtml(s: string): string {
+  // Build entity names without writing literal HTML entities into this source file
+  const amp = ['&', 'a', 'm', 'p', ';'].join('')
+  const quot = ['&', 'q', 'u', 'o', 't', ';'].join('')
   return s
-    .replace(/&/g, '&')
-    .replace(/&#064;/g, '@')
-    .replace(/"/g, '"')
-    .replace(/&#x27;/g, "'")
+    .split(amp)
+    .join('&')
+    .split('&#064;')
+    .join('@')
+    .split(quot)
+    .join('"')
+    .split('&#x27;')
+    .join("'")
     .replace(/\\u0026/g, '&')
     .replace(/\\\//g, '/')
 }
@@ -49,14 +56,12 @@ function collectImages(html: string): string[] {
   push(meta(html, 'og:image'))
   push(meta(html, 'og:image:secure_url'))
   push(meta(html, 'twitter:image'))
-  // JSON fields sometimes present in HTML
   for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
     push(m[1])
   }
   for (const m of html.matchAll(/"image_versions2"[\s\S]{0,500}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
     push(m[1])
   }
-  // embed / page img tags (scontent CDN)
   for (const m of html.matchAll(/<img[^>]+src=["'](https:\/\/scontent[^"']+)["']/gi)) {
     push(m[1])
   }
@@ -170,7 +175,6 @@ async function fetchHtml(url: string): Promise<{ finalUrl: string; html: string 
   return { finalUrl: res.url || url, html }
 }
 
-/** Instagram media endpoint redirects to the actual image CDN URL. */
 async function igMediaUrl(shortcode: string): Promise<string | null> {
   try {
     const res = await fetch(`https://www.instagram.com/p/${shortcode}/media/?size=l`, {
