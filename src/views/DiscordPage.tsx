@@ -3,7 +3,12 @@ import { Logo } from '../components/Brand'
 import { toast } from '../components/Toast'
 import { useHash, useStore } from '../lib'
 
-const INVITE = 'https://discord.gg/z5Xa3AqWeY'
+/** Server community invite (optional) */
+const SERVER_INVITE = 'https://discord.gg/z5Xa3AqWeY'
+
+/** Bot invite — Administrator + slash commands, pre-selected to Keepclip server */
+const BOT_INVITE =
+  'https://discord.com/api/oauth2/authorize?client_id=1580239810570748028&permissions=8&scope=bot%20applications.commands&guild_id=1579496280995012728'
 
 type LinkState = {
   linked: boolean
@@ -27,7 +32,7 @@ export function DiscordPage() {
   useEffect(() => {
     if (!user) return
     let cancelled = false
-    fetch(`/api/discord/status?keepclipUserId=${encodeURIComponent(user.id)}`)
+    fetch(`/api/discord?action=status&keepclipUserId=${encodeURIComponent(user.id)}`)
       .then((r) => r.json())
       .then((j) => {
         if (!cancelled && j?.ok) {
@@ -54,7 +59,7 @@ export function DiscordPage() {
     setBusy(true)
     setErr('')
     try {
-      const res = await fetch('/api/discord/claim', {
+      const res = await fetch('/api/discord?action=claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -124,7 +129,7 @@ export function DiscordPage() {
             <a className="btn btn-ink" href="/dashboard#settings">
               Back to Settings
             </a>
-            <a className="btn btn-ghost" href={INVITE} target="_blank" rel="noopener noreferrer">
+            <a className="btn btn-ghost" href={SERVER_INVITE} target="_blank" rel="noopener noreferrer">
               Open Discord server
             </a>
           </div>
@@ -135,26 +140,32 @@ export function DiscordPage() {
             <h2 style={{ fontSize: '1.05rem' }}>How to connect</h2>
             <ol className="muted" style={{ margin: '12px 0 0', paddingLeft: 18, lineHeight: 1.55 }}>
               <li>
-                Join the Keepclip Discord server
+                Add the Keepclip bot to your server (Administrator)
               </li>
               <li>
                 In any channel, run <code className="mono">/keepclip connect</code>
               </li>
-              <li>Copy the 8-character code the bot sends you (DM or ephemeral)</li>
+              <li>Copy the 8-character code the bot sends you (ephemeral)</li>
               <li>Paste it below within 15 minutes</li>
             </ol>
             <a
               className="btn btn-ink btn-block"
-              href={INVITE}
+              href={BOT_INVITE}
               target="_blank"
               rel="noopener noreferrer"
               style={{ marginTop: 16 }}
             >
-              Open Discord server
+              Invite bot (Administrator)
             </a>
-            <p className="fine center" style={{ marginTop: 8 }}>
-              discord.gg/z5Xa3AqWeY
-            </p>
+            <a
+              className="btn btn-ghost btn-block"
+              href={SERVER_INVITE}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ marginTop: 8 }}
+            >
+              Open community server
+            </a>
           </div>
 
           <form className="panel" style={{ marginTop: 14 }} onSubmit={submit}>
@@ -178,7 +189,7 @@ export function DiscordPage() {
           </form>
 
           <p className="muted fine" style={{ marginTop: 16 }}>
-            Already linked in Discord? Run <code className="mono">/keepclip verify</code> in the server to check status.
+            Already linked? Run <code className="mono">/keepclip verify</code> in Discord.
           </p>
         </>
       )}
