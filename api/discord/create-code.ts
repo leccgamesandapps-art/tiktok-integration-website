@@ -61,15 +61,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       contentType: 'application/json',
       token,
       addRandomSuffix: false,
-      allowOverwrite: true,
     })
-    // index by discord user for /verify
     await put(`discord/users/${discordUserId}.json`, JSON.stringify({ ...payload, lastCode: code }), {
       access: 'public',
       contentType: 'application/json',
       token,
       addRandomSuffix: false,
-      allowOverwrite: true,
     })
 
     return res.status(200).json({

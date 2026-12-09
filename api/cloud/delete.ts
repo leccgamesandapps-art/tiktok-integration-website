@@ -54,7 +54,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           contentType: 'application/json',
           token,
           addRandomSuffix: false,
-          allowOverwrite: true,
         }
       )
     } catch {
