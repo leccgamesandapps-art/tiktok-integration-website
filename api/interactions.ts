@@ -1,7 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createPublicKey, verify } from 'node:crypto'
 
-export const config = { maxDuration: 30 }
+/** Required so signature matches Discord's exact bytes (not re-stringified JSON). */
+export const config = {
+  api: { bodyParser: false },
+  maxDuration: 30,
+}
 
 const SITE = 'https://keepclip.vercel.app'
 const CLAIM_URL = `${SITE}/discord#connect`
@@ -10,6 +14,8 @@ const SIGNUP_URL = `${SITE}/start#signup`
 
 type Interaction = {
   type: number
+  id?: string
+  token?: string
   data?: {
     name?: string
     options?: Array<{
@@ -24,23 +30,24 @@ type Interaction = {
   guild_id?: string
 }
 
-function getRawBody(req: VercelRequest): string {
-  if (typeof req.body === 'string') return req.body
-  if (req.body == null) return ''
-  return JSON.stringify(req.body)
+function readRawBody(req: VercelRequest): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer | string) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
 }
 
-function verifyDiscordRequest(req: VercelRequest, rawBody: string): boolean {
-  const publicKey = process.env.DISCORD_PUBLIC_KEY
-  if (!publicKey) return false
-  const signature = String(req.headers['x-signature-ed25519'] || '')
-  const timestamp = String(req.headers['x-signature-timestamp'] || '')
-  if (!signature || !timestamp) return false
+function verifyDiscordRequest(rawBody: string, signature: string, timestamp: string, publicKey: string): boolean {
+  if (!signature || !timestamp || !publicKey) return false
   try {
     const key = createPublicKey({
       key: Buffer.concat([
         Buffer.from('302a300506032b6570032100', 'hex'),
-        Buffer.from(publicKey, 'hex'),
+        Buffer.from(publicKey.trim(), 'hex'),
       ]),
       format: 'der',
       type: 'spki',
@@ -81,9 +88,8 @@ async function linkStatus(discordUserId: string) {
       keepclipUserId?: string | null
       discordUsername?: string
       linkedAt?: string
-      claimed?: boolean
     }
-    if (!data.keepclipUserId) return { linked: false as const, raw: data }
+    if (!data.keepclipUserId) return { linked: false as const }
     return {
       linked: true as const,
       keepclipUserId: data.keepclipUserId,
@@ -183,36 +189,59 @@ async function lookupYourCode(ownerId: string, yourCode: string) {
     shareCode?: string
     shareUrl?: string
     caption?: string
-    username?: string
     mediaType?: string
     images?: string[]
     playUrl?: string
     coverUrl?: string
     permanentPlayUrl?: string
-    videoId?: string
   }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
-    return res.status(200).json({ ok: true, service: 'keepclip-discord-interactions' })
+    return res.status(200).json({
+      ok: true,
+      service: 'keepclip-discord-interactions',
+      hint: 'Set Interactions Endpoint URL to this path in Discord Developer Portal',
+    })
   }
   if (req.method !== 'POST') return res.status(405).end()
 
-  const rawBody = getRawBody(req)
-  if (!verifyDiscordRequest(req, rawBody)) {
+  let rawBody: string
+  try {
+    rawBody = await readRawBody(req)
+  } catch (err) {
+    console.error('read body', err)
+    return res.status(400).send('bad body')
+  }
+
+  const publicKey = process.env.DISCORD_PUBLIC_KEY || ''
+  const signature = String(req.headers['x-signature-ed25519'] || '')
+  const timestamp = String(req.headers['x-signature-timestamp'] || '')
+
+  if (!publicKey) {
+    console.error('DISCORD_PUBLIC_KEY missing')
+    return res.status(500).send('public key not configured')
+  }
+
+  if (!verifyDiscordRequest(rawBody, signature, timestamp, publicKey)) {
+    console.error('invalid discord signature')
     return res.status(401).send('invalid request signature')
   }
 
   let interaction: Interaction
   try {
-    interaction = typeof req.body === 'string' ? JSON.parse(req.body) : req.body
+    interaction = JSON.parse(rawBody) as Interaction
   } catch {
     return res.status(400).json({ error: 'bad json' })
   }
 
-  if (interaction.type === 1) return res.status(200).json({ type: 1 })
+  // Discord PING
+  if (interaction.type === 1) {
+    return res.status(200).json({ type: 1 })
+  }
 
+  // APPLICATION_COMMAND
   if (interaction.type === 2) {
     const root = String(interaction.data?.name || '').toLowerCase()
     const sub =
@@ -223,7 +252,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const user = actor(interaction)
     const opts = subOptions(interaction)
 
-    // —— connect ——
     if (command === 'connect') {
       const st = await linkStatus(user.id)
       if (st.linked) {
@@ -254,7 +282,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // —— disconnect ——
     if (command === 'disconnect') {
       try {
         const result = await disconnect(user.id)
@@ -279,7 +306,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // —— verify ——
     if (command === 'verify' || command === 'status') {
       const st = await linkStatus(user.id)
       if (st.linked) {
@@ -298,10 +324,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       )
     }
 
-    // —— share ——
     if (command === 'share') {
-      const targetName = (opts.username || opts.user || opts.discord_username || '').trim()
-      const yourCode = (opts.yourcode || opts.code || opts.your_code || '').trim()
+      const targetName = (opts.username || opts.user || '').trim()
+      const yourCode = (opts.yourcode || opts.code || '').trim()
       if (!yourCode) {
         return res.status(200).json(
           ephemeral('Usage: `/keepclip share username:<discord name> yourcode:<code>`'),
@@ -335,11 +360,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         `${caption}\n` +
         `${shareUrl}`
       if (thumb) body += `\n${thumb}`
-      // Public channel reply so others can open the share URL
       return res.status(200).json(publicReply(body))
     }
 
-    // —— help ——
     if (command === 'help' || root === 'keepclip') {
       return res.status(200).json(
         ephemeral(
@@ -347,7 +370,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             '`/keepclip connect` — pair Discord ↔ Keepclip account\n' +
             '`/keepclip verify` — check link\n' +
             '`/keepclip disconnect` — unlink account\n' +
-            '`/keepclip share username:<name> yourcode:<code>` — post a saved item (YourCode from website Share)\n' +
+            '`/keepclip share username:<name> yourcode:<code>` — post a saved item\n' +
             `Share URL (different code): ${SITE}/share/<sharecode>`,
         ),
       )
