@@ -10,6 +10,10 @@
 - `src/views/` — `HomePage`, `StartPage`, `DashboardPage`, and `dash/*View.tsx` for each dashboard section.
 - `src/components/` — Icons (inline SVG; the TikTok button uses a generic music-note icon, not TikTok’s logo), Poster (gradient stand-in for video frames), Modal, Toast, Brand.
 
+## Deployment
+- Production is deployed on **Vercel** (project `keepclip` under web-developer-560b) at https://keepclip.vercel.app. Pushing to GitHub `main` auto-deploys via the Vercel integration. `vercel.json` wires `api/*` as Vercel Functions.
+- The README still mentions Netlify — that is legacy; Vercel is the live deployment.
+
 ## Decisions
 - No full-stack framework on purpose: later milestones add a Netlify Server at `netlify/server/index.mjs` for `/api/*`. Don't add a catch-all `/*` rewrite — it would shadow the server.
 - Persistence must use Netlify Database (records) + Netlify Blobs (video files).
