@@ -3,7 +3,7 @@ import { IconBack, IconDownload, IconExternal, IconPlay, IconTrash } from '../..
 import { Modal } from '../../components/Modal'
 import { Poster } from '../../components/Poster'
 import { toast } from '../../components/Toast'
-import { isLibraryPost } from '../../fixtures'
+import { isLibraryPost, platformOf, type Platform } from '../../fixtures'
 import {
   actions,
   downloadVideo,
@@ -19,6 +19,7 @@ import {
 } from '../../lib'
 
 type Sort = 'saved' | 'published'
+type Category = 'all' | Platform
 
 type GallerySlide =
   | { kind: 'image'; src: string; index: number }
@@ -28,10 +29,15 @@ export function SavedView() {
   const { saved } = useStore()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<Sort>('saved')
+  const [cat, setCat] = useState<Category>('all')
   const [toDelete, setToDelete] = useState<SavedVideo | null>(null)
   const [downloadPick, setDownloadPick] = useState<SavedVideo | null>(null)
 
+  const tiktokCount = saved.filter((v) => platformOf(v) === 'tiktok').length
+  const igCount = saved.filter((v) => platformOf(v) === 'instagram').length
+
   const list = saved
+    .filter((v) => (cat === 'all' ? true : platformOf(v) === cat))
     .filter((v) => `${v.caption} ${v.username} ${v.authorName}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) =>
       sort === 'saved' ? b.savedAt.localeCompare(a.savedAt) : b.publishedAt.localeCompare(a.publishedAt),
@@ -50,7 +56,10 @@ export function SavedView() {
             <strong>{saved.length}</strong> items
           </span>
           <span className="pill">
-            <strong>{videoCount}</strong> video
+            <strong>{tiktokCount}</strong> TikTok
+          </span>
+          <span className="pill">
+            <strong>{igCount}</strong> Instagram
           </span>
           <span className="pill">
             <strong>{libCount}</strong> library
@@ -62,41 +71,63 @@ export function SavedView() {
       </div>
 
       {saved.length > 0 && (
-        <div className="toolbar">
-          <input
-            className="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search caption or @username"
-            aria-label="Search saved"
-          />
-          <div className="seg" role="group" aria-label="Sort">
-            <button type="button" className={sort === 'saved' ? 'on' : ''} onClick={() => setSort('saved')}>
-              Date saved
+        <>
+          <div className="seg" role="group" aria-label="Category" style={{ marginBottom: 12 }}>
+            <button type="button" className={cat === 'all' ? 'on' : ''} onClick={() => setCat('all')}>
+              All
             </button>
-            <button type="button" className={sort === 'published' ? 'on' : ''} onClick={() => setSort('published')}>
-              Date published
+            <button type="button" className={cat === 'tiktok' ? 'on' : ''} onClick={() => setCat('tiktok')}>
+              TikTok
+            </button>
+            <button type="button" className={cat === 'instagram' ? 'on' : ''} onClick={() => setCat('instagram')}>
+              Instagram
             </button>
           </div>
-        </div>
+          <div className="toolbar">
+            <input
+              className="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search caption or @username"
+              aria-label="Search saved"
+            />
+            <div className="seg" role="group" aria-label="Sort">
+              <button type="button" className={sort === 'saved' ? 'on' : ''} onClick={() => setSort('saved')}>
+                Date saved
+              </button>
+              <button
+                type="button"
+                className={sort === 'published' ? 'on' : ''}
+                onClick={() => setSort('published')}
+              >
+                Date published
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
       {saved.length === 0 ? (
         <div className="empty">
-          <p>Nothing in your cloud yet. Paste a TikTok video or photo link to start.</p>
+          <p>Nothing in your cloud yet. Paste a TikTok or Instagram link to start.</p>
           <a className="btn btn-ink" href="#link">
             Add a link
           </a>
         </div>
       ) : list.length === 0 ? (
         <div className="empty">
-          <p>No saves match “{q}”.</p>
+          <p>
+            No saves match
+            {q ? ` “${q}”` : ''}
+            {cat !== 'all' ? ` in ${cat === 'tiktok' ? 'TikTok' : 'Instagram'}` : ''}.
+          </p>
         </div>
       ) : (
         <ul className="lib-list">
           {list.map((v) => {
             const lib = isLibraryPost(v)
             const imgCount = v.images?.length || 0
+            const plat = platformOf(v)
             return (
               <li key={v.videoId} className="lib-item">
                 <a href={`#${savedHash(v)}`} className="lib-poster" aria-label={`Open ${v.caption}`}>
@@ -111,6 +142,7 @@ export function SavedView() {
                 </a>
                 <div className="lib-body">
                   <span className="mono dim">
+                    {plat === 'instagram' ? 'IG · ' : 'TT · '}
                     {lib
                       ? `Library · ${imgCount} photo${imgCount === 1 ? '' : 's'}${v.playUrl || v.permanentPlayUrl ? ' + video' : ''}`
                       : v.remoteSynced || v.permanentPlayUrl
@@ -270,7 +302,6 @@ export function SavedDetailView({ hash }: { hash: string }) {
   const [coverSrc, setCoverSrc] = useState<string | undefined>(undefined)
   const [loadingMedia, setLoadingMedia] = useState(true)
 
-  // Reset slide when opening another save
   useEffect(() => {
     setSlideIndex(0)
   }, [video?.videoId])
@@ -287,24 +318,16 @@ export function SavedDetailView({ hash }: { hash: string }) {
 
     ;(async () => {
       try {
-        // Resolve every image (permanent Blob / IDB / original)
         const imgs: string[] = []
         const count = Math.max(rawImages.length, 0)
-        // Also try cloud img_0 … img_N even if local array empty (rehydrate)
         const tryCount = Math.max(count, 12)
         for (let i = 0; i < tryCount; i++) {
           const fallback = rawImages[i]
-          const resolved = await resolvePlayableUrl(
-            ownerId,
-            video.videoId,
-            `img_${i}`,
-            fallback,
-          )
+          const resolved = await resolvePlayableUrl(ownerId, video.videoId, `img_${i}`, fallback)
           if (resolved) imgs.push(resolved)
           else if (i < count && fallback) imgs.push(fallback)
           else if (i >= count && !resolved) break
         }
-        // Deduplicate while keeping order
         const seen = new Set<string>()
         const unique = imgs.filter((u) => {
           if (seen.has(u)) return false
@@ -345,16 +368,16 @@ export function SavedDetailView({ hash }: { hash: string }) {
   }, [video?.videoId, user?.id])
 
   const lib = video ? isLibraryPost(video) : false
+  const plat = video ? platformOf(video) : 'tiktok'
 
   const slides: GallerySlide[] = useMemo(() => {
     if (!video) return []
     const out: GallerySlide[] = []
     const imgs = resolvedImages.length ? resolvedImages : (video.images || []).filter((u) => u && !u.startsWith('blob:'))
     imgs.forEach((src, index) => out.push({ kind: 'image', src, index }))
-    // Include video slide when this library has a real video (duration > 0 or permanent play)
     const hasVideo =
       !!(playSrc || video.permanentPlayUrl || (video.playUrl && !video.playUrl.startsWith('blob:'))) &&
-      (video.duration > 0 || !lib)
+      (video.duration > 0 || !lib || plat === 'instagram')
     if (hasVideo && (playSrc || video.permanentPlayUrl || video.playUrl)) {
       out.push({
         kind: 'video',
@@ -362,9 +385,8 @@ export function SavedDetailView({ hash }: { hash: string }) {
       })
     }
     return out
-  }, [video, resolvedImages, playSrc, lib])
+  }, [video, resolvedImages, playSrc, lib, plat])
 
-  // Clamp index when slides change
   useEffect(() => {
     if (slides.length === 0) {
       setSlideIndex(0)
@@ -398,7 +420,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
       <a className="back" href="#saved">
         <IconBack size={16} /> All saved
       </a>
-      <p className="kicker">{lib ? 'Library folder' : 'Saved video'}</p>
+      <p className="kicker">{plat === 'instagram' ? 'Instagram library' : lib ? 'Library folder' : 'Saved video'}</p>
       <h1 className="view-title" style={{ maxWidth: '20ch' }}>
         {(video.caption || 'Untitled').slice(0, 80)}
       </h1>
@@ -410,27 +432,17 @@ export function SavedDetailView({ hash }: { hash: string }) {
           ) : total === 0 ? (
             <div className="empty" style={{ maxWidth: '100%' }}>
               <p>
-                Media is missing from permanent cloud (old links expired). Paste the same TikTok link again and Save once
-                to archive the full library forever.
+                Media is missing from permanent cloud (old links expired). Paste the same link again and Save once to
+                archive the full library forever.
               </p>
               <a className="btn btn-ink" href="#link">
                 Re-save link
               </a>
             </div>
           ) : current?.kind === 'video' ? (
-            <video
-              key={current.src}
-              src={current.src}
-              controls
-              playsInline
-              poster={coverSrc || video.coverUrl}
-            />
+            <video key={current.src} src={current.src} controls playsInline poster={coverSrc || video.coverUrl} />
           ) : current?.kind === 'image' ? (
-            <img
-              key={current.src}
-              src={current.src}
-              alt={`Photo ${current.index + 1} of ${photoCount}`}
-            />
+            <img key={current.src} src={current.src} alt={`Photo ${current.index + 1} of ${photoCount}`} />
           ) : (
             <Poster {...video} removed={video.sourceRemoved} />
           )}
@@ -480,6 +492,10 @@ export function SavedDetailView({ hash }: { hash: string }) {
         <div className="detail-info">
           <dl className="facts">
             <div>
+              <dt>Source</dt>
+              <dd>{plat === 'instagram' ? 'Instagram' : 'TikTok'}</dd>
+            </div>
+            <div>
               <dt>Type</dt>
               <dd>
                 {lib
@@ -516,7 +532,11 @@ export function SavedDetailView({ hash }: { hash: string }) {
             </div>
             <div>
               <dt>Cloud</dt>
-              <dd>{video.remoteSynced || video.permanentPlayUrl || playSrc || resolvedImages.length ? 'Permanent' : 'Local only'}</dd>
+              <dd>
+                {video.remoteSynced || video.permanentPlayUrl || playSrc || resolvedImages.length
+                  ? 'Permanent'
+                  : 'Local only'}
+              </dd>
             </div>
           </dl>
           <div className="actions">
@@ -531,7 +551,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
               <IconDownload /> Download
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => openTikTok(video.link)}>
-              <IconExternal /> TikTok
+              <IconExternal /> {plat === 'instagram' ? 'Instagram' : 'TikTok'}
             </button>
             <button
               type="button"
