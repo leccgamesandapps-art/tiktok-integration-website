@@ -2,8 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
  * Instagram + Threads resolver (one Hobby function).
- * Extractors inlined so Vercel always bundles them.
- * TikTok stays on /api/tiktok/resolve — do not change it here.
+ * TikTok stays on /api/tiktok/resolve — untouched.
  */
 export const config = { maxDuration: 60 }
 
@@ -34,6 +33,19 @@ function decodeHtml(s: string): string {
   out = out.replace(/\\u0026/g, '&').replace(/\\\//g, '/')
   if (out.includes('&' + 'quot;')) out = out.split('&' + 'quot;').join('"')
   return out
+}
+
+/** Parse "user on Month DD, YYYY: caption" oembed titles. */
+function parseOembedTitle(title: string): { username?: string; caption: string } {
+  const t = decodeHtml(title).trim()
+  const handleMatch = t.match(/^([A-Za-z0-9._]+)\s+on\s+/)
+  const username = handleMatch?.[1]
+  const capMatch = t.match(
+    /^[A-Za-z0-9._]+\s+on\s+[A-Za-z]+\s+\d{1,2},\s+\d{4}:\s*["“]?([\s\S]*?)["”]?\.?\s*$/,
+  )
+  let caption = (capMatch?.[1] || t).trim()
+  caption = caption.replace(/^["“]|["”]$/g, '').trim()
+  return { username, caption }
 }
 
 function meta(html: string, prop: string): string | null {
@@ -159,15 +171,11 @@ async function extractInstagram(urlParam: string) {
         author_url?: string
         thumbnail_url?: string
       }
-      const title = decodeHtml(j.title || '')
-      const handleMatch = title.match(/^([A-Za-z0-9._]+)\s+on\s+/)
-      if (handleMatch) username = handleMatch[1]
-      const capMatch = title.match(
-        /^[A-Za-z0-9._]+\s+on\s+[A-Za-z]+\s+\d+,\s+\d+:\s*["“]?(.*?)["”]?\.?\s*$/,
-      )
-      caption = decodeHtml(capMatch?.[1] || title)
+      const parsedTitle = parseOembedTitle(j.title || '')
+      if (parsedTitle.username) username = parsedTitle.username
+      caption = parsedTitle.caption
       authorName = j.author_name || username
-      if (!handleMatch && j.author_url) {
+      if (username === 'instagram' && j.author_url) {
         const u = j.author_url.split('/').filter(Boolean).pop()
         if (u) username = u
       }
@@ -181,7 +189,12 @@ async function extractInstagram(urlParam: string) {
     const { html: emb } = await fetchHtml(`https://www.instagram.com/p/${shortcode}/embed/captioned/`)
     images = collectImages(emb)
     playUrl = collectVideo(emb) || undefined
-    if (!caption) caption = meta(emb, 'og:description') || meta(emb, 'og:title') || ''
+    if (!caption) {
+      const t = meta(emb, 'og:description') || meta(emb, 'og:title') || ''
+      const p = parseOembedTitle(t)
+      caption = p.caption
+      if (p.username && username === 'instagram') username = p.username
+    }
   } catch {
     /* ignore */
   }
@@ -192,9 +205,20 @@ async function extractInstagram(urlParam: string) {
   }
   if (!playUrl) playUrl = collectVideo(html) || undefined
   if (!caption) {
-    caption = meta(html, 'og:description') || meta(html, 'twitter:description') || meta(html, 'og:title') || ''
+    const t = meta(html, 'og:description') || meta(html, 'twitter:description') || meta(html, 'og:title') || ''
+    const p = parseOembedTitle(t)
+    caption = p.caption
+    if (p.username && username === 'instagram') username = p.username
   }
   caption = decodeHtml(caption)
+  // final handle from caption if still default
+  if (username === 'instagram') {
+    const p = parseOembedTitle(caption)
+    if (p.username) {
+      username = p.username
+      caption = p.caption
+    }
+  }
   if (!thumb) thumb = meta(html, 'og:image')
 
   {
