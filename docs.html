@@ -79,39 +79,38 @@
         <div class="version-card">
           <h3>V1 A1.3 — 1.0.3-officialA1 <span class="badge">Latest</span></h3>
           <ul>
-            <li>Fixed YourCode save failures on the website and Discord share command reliability</li>
-            <li>Improved multi-platform link handling (TikTok, Instagram, Threads) for any link type (open, shared, short, etc.)</li>
-            <li>Better library support for multi-image + video posts and single reels</li>
-            <li>Discord share posts now use rich embeds</li>
-            <li>Added this documentation page</li>
-            <li>UI polish across dashboard #link and #saved</li>
+            <li>Fixed Instagram multi-photo libraries archiving as only 1 image (correct CDN Referer + carousel extraction)</li>
+            <li>YourCode: Share URL and Discord YourCode are separate; save YourCode on the website before using /keepclip share</li>
+            <li>Discord bot runs as HTTP interactions on the same Vercel site (no separate “start bot” process)</li>
+            <li>TikTok / Instagram / Threads: post links, share links, reels, libraries</li>
+            <li>This docs page: home, version history, safety links</li>
           </ul>
         </div>
 
         <div class="version-card">
-          <h3>V1 A1.2</h3>
+          <h3>V1 A1.2 — 1.0.2-officialA1</h3>
           <ul>
-            <li>Added Discord bot interactions (/keepclip connect, verify, disconnect, share)</li>
-            <li>YourCode system for sharing specific saved items to Discord</li>
-            <li>Fixed Discord signature verification and body parsing</li>
+            <li>Threads tab + category filter (same library pattern as Instagram)</li>
+            <li>Discord slash commands: /keepclip connect, verify, disconnect, share, help</li>
+            <li>Share URL + YourCode system</li>
+            <li>Interactions signature fix (raw body)</li>
           </ul>
         </div>
 
         <div class="version-card">
           <h3>V1 A1.1</h3>
           <ul>
-            <li>Initial multi-platform support (Instagram & Threads libraries)</li>
-            <li>Cloud save improvements and permanent media URLs</li>
-            <li>Better error handling on link resolution</li>
+            <li>Instagram libraries (photos / carousels / reels)</li>
+            <li>Cloud permanent Blob saves</li>
+            <li>#saved filters by platform</li>
           </ul>
         </div>
 
         <div class="version-card">
           <h3>V1 A1</h3>
           <ul>
-            <li>Initial release — TikTok video saving, dashboard, accounts</li>
-            <li>Basic link paste, save, watch, download, delete</li>
-            <li>Stub data and local storage</li>
+            <li>First release: TikTok save, dashboard, accounts</li>
+            <li>Paste link → preview → save to cloud</li>
           </ul>
         </div>
       </section>
@@ -119,16 +118,16 @@
       <section id="safety">
         <h2>Safety</h2>
         <p>
-          Keepclip is designed for private personal archives. Please only save content you have the right to keep.
-          We do not host public content or allow redistribution without permission. Review our legal pages for full details.
+          Keepclip is a private personal archive. Only save content you are allowed to keep.
+          We do not run a public content network. Full legal text is on the safety pages.
         </p>
         <div class="btn-row">
           <a class="btn btn-accent" href="/safety#terms">Terms of Service</a>
           <a class="btn" href="/safety#policy">Privacy Policy</a>
         </div>
-        <p style="margin-top: 16px;" class="muted">
-          Safety overview: Keepclip stores media in your private cloud (Vercel Blob). We request only the permissions needed
-          for TikTok Login Kit. You control your data and can delete anything at any time.
+        <p style="margin-top: 16px;">
+          Media is stored in your private cloud (Vercel Blob). You can delete any item at any time.
+          Discord pairing is optional and can be disconnected with <code>/keepclip disconnect</code>.
         </p>
       </section>
     </div>
