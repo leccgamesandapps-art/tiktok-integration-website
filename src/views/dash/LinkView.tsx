@@ -5,6 +5,7 @@ import { toast } from '../../components/Toast'
 import {
   detectPlatform,
   isLibraryPost,
+  linkKindLabel,
   lookupAnyLink,
   parseAnyLink,
   parseInstagramLink,
@@ -45,7 +46,6 @@ export function LinkView() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // Auto-detect the platform from the pasted link so any share type just works.
     const detected = detectPlatform(value)
     const effective = detected || platform
     const p = detected ? parseAnyLink(value) : parseForPlatform(platform, value)
@@ -61,7 +61,7 @@ export function LinkView() {
       ? 'https://www.instagram.com/p/… or /reel/… or /share/…'
       : platform === 'threads'
         ? 'https://www.threads.net/@user/post/… or /share/…'
-        : 'https://www.tiktok.com/@creator/video/… or /photo/…'
+        : 'https://www.tiktok.com/@creator/video/… or short link'
 
   return (
     <section className="view rise">
@@ -69,8 +69,7 @@ export function LinkView() {
         <p className="kicker">Link</p>
         <h1 className="view-title">Paste a link</h1>
         <p className="muted">
-          Save <strong>TikTok</strong>, <strong>Instagram</strong>, or <strong>Threads</strong> to your cloud. Instagram
-          &amp; Threads saves are always a <strong>library</strong> (images, video, or both).
+          Save <strong>TikTok</strong>, <strong>Instagram</strong>, or <strong>Threads</strong>. Share links are resolved to the real post first. TikTok can be a single video or library; Instagram & Threads are always a library.
         </p>
       </div>
 
@@ -78,11 +77,7 @@ export function LinkView() {
         <button type="button" className={platform === 'tiktok' ? 'on' : ''} onClick={() => setPlatform('tiktok')}>
           TikTok
         </button>
-        <button
-          type="button"
-          className={platform === 'instagram' ? 'on' : ''}
-          onClick={() => setPlatform('instagram')}
-        >
+        <button type="button" className={platform === 'instagram' ? 'on' : ''} onClick={() => setPlatform('instagram')}>
           Instagram
         </button>
         <button type="button" className={platform === 'threads' ? 'on' : ''} onClick={() => setPlatform('threads')}>
@@ -94,29 +89,17 @@ export function LinkView() {
         <div className="link-step">
           <span className="n">01</span>
           <strong>Copy link</strong>
-          <span>
-            {platform === 'threads'
-              ? 'Open the Threads post → Share → Copy link'
-              : platform === 'instagram'
-                ? 'Open the post or reel → Share → Copy link'
-                : 'Open the TikTok post → Share → Copy link'}
-          </span>
+          <span>Post link or Share link from {platformLabel(platform)}</span>
         </div>
         <div className="link-step">
           <span className="n">02</span>
           <strong>Paste here</strong>
-          <span>
-            {platform === 'threads'
-              ? 'Public /@user/post/…, /t/…, or /share/… — always saved as a library'
-              : platform === 'instagram'
-                ? 'Public /p/, /reel/, /tv/, or /share/… — always saved as a library'
-                : 'Video or photo carousel — both work'}
-          </span>
+          <span>Share links are automatically resolved to the original post</span>
         </div>
         <div className="link-step">
           <span className="n">03</span>
           <strong>Save to cloud</strong>
-          <span>Stored on your account, any device</span>
+          <span>Tagged by platform so you can filter later</span>
         </div>
       </div>
 
@@ -267,6 +250,10 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                 <dd>{platformLabel(plat)}</dd>
               </div>
               <div>
+                <dt>Link type</dt>
+                <dd>{linkKindLabel(video.linkKind)}</dd>
+              </div>
+              <div>
                 <dt>Type</dt>
                 <dd>
                   {lib
@@ -306,13 +293,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
                   className="btn btn-accent"
                   onClick={() => {
                     actions.save(video)
-                    toast(
-                      plat === 'instagram' || plat === 'threads'
-                        ? `${platformLabel(plat)} library saved to your cloud`
-                        : lib
-                          ? 'Photos saved to your cloud'
-                          : 'Saved to your Keepclip cloud',
-                    )
+                    toast(`${platformLabel(plat)} ${lib ? 'library' : 'video'} saved to your cloud`)
                   }}
                 >
                   <IconBookmark /> Save to cloud
