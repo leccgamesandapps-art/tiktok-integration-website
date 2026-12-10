@@ -1,40 +1,44 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
-/**
- * Instagram + Threads resolver (one function under Hobby limit).
- * Always returns mediaType library (images, video, or both).
- */
+/** Instagram + Threads resolver. Always mediaType library. */
 export const config = { maxDuration: 60 }
 
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
+/** Decode entities without embedding & / " in source (tooling-safe). */
 function decodeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&')
-    .replace(/&#064;/g, '@')
-    .replace(/"/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => {
-      try {
-        return String.fromCodePoint(parseInt(h, 16))
-      } catch {
-        return ''
-      }
-    })
-    .replace(/&#(\d+);/g, (_, n) => {
-      try {
-        return String.fromCodePoint(parseInt(n, 10))
-      } catch {
-        return ''
-      }
-    })
-    .replace(/\\u0026/g, '&')
-    .replace(/\\\//g, '/')
-    .replace(/\\u002F/gi, '/')
+  if (!s) return ''
+  let out = s
+  // order: amp last would break others — decode amp first via split
+  out = out.split('&' + 'amp;').join('&')
+  out = out.split('&' + 'quot;').join('"')
+  out = out.split('&' + '#39;').join("'")
+  out = out.split('&' + '#x27;').join("'")
+  out = out.split('&' + 'lt;').join('<')
+  out = out.split('&' + 'gt;').join('>')
+  out = out.split('&' + '#064;').join('@')
+  out = out.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => {
+    try {
+      return String.fromCodePoint(parseInt(h, 16))
+    } catch {
+      return ''
+    }
+  })
+  out = out.replace(/&#(\d+);/g, (_, n) => {
+    try {
+      return String.fromCodePoint(parseInt(n, 10))
+    } catch {
+      return ''
+    }
+  })
+  out = out.replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/\\u002F/gi, '/')
+  // second pass if double-encoded
+  if (out.includes('&' + 'quot;') || out.includes('&' + 'amp;')) {
+    out = out.split('&' + 'amp;').join('&')
+    out = out.split('&' + 'quot;').join('"')
+  }
+  return out
 }
 
 function meta(html: string, prop: string): string | null {
@@ -50,84 +54,77 @@ function meta(html: string, prop: string): string | null {
   return m ? decodeHtml(m[1]) : null
 }
 
+/** Only real post media (t51.*-15), never profile (-19) or tiny thumbs. */
+function isPostMediaUrl(u: string): boolean {
+  if (!/^https?:\/\//i.test(u)) return false
+  if (/s150x150|s240x240|s320x320|favicon|sprite|rsrc\.php|profile_pic/i.test(u)) return false
+  // Instagram profile avatars
+  if (/\/v\/t51\.\d+-19\//i.test(u)) return false
+  if (/\/v\/t51\.2885-19\//i.test(u)) return false
+  // Prefer known post media paths or generic scontent with e35 full size
+  if (/cdninstagram|scontent/i.test(u)) return true
+  return false
+}
+
+function cacheKey(u: string): string {
+  const m = u.match(/ig_cache_key=([^&]+)/)
+  if (m) return m[1]
+  // strip size query for dedupe
+  return u.split('?')[0]
+}
+
 function collectImages(html: string): string[] {
-  const out: string[] = []
-  const seen = new Set<string>()
-  const push = (u: string | null | undefined) => {
-    if (!u) return
-    u = decodeHtml(u).replace(/&/g, '&')
-    if (!/^https?:\/\//i.test(u)) return
-    if (/s150x150|s240x240|s320x320|favicon|sprite|rsrc\.php|profile_pic|\/v\/t51\.2885-19\//i.test(u))
-      return
-    if (seen.has(u)) return
-    seen.add(u)
-    out.push(u)
+  const candidates: string[] = []
+  const push = (raw: string | null | undefined) => {
+    if (!raw) return
+    let u = decodeHtml(raw).split('&' + 'amp;').join('&')
+    if (!isPostMediaUrl(u)) return
+    candidates.push(u)
   }
 
-  // Carousel children first
-  const sidecarRe =
-    /"edge_sidecar_to_children"[\s\S]{0,20000}?"edges"\s*:\s*\[([\s\S]{0,40000}?)\]/g
-  for (const block of html.matchAll(sidecarRe)) {
-    const edges = block[1] || ''
-    for (const m of edges.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
+  // 1) sidecar / carousel JSON first (best)
+  for (const block of html.matchAll(/"edge_sidecar_to_children"[\s\S]{0,50000}/g)) {
+    for (const m of block[0].matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
+      push(m[1])
+    }
+  }
+  for (const block of html.matchAll(/"carousel_media"[\s\S]{0,80000}/g)) {
+    for (const m of block[0].matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
       push(m[1])
     }
   }
 
-  // carousel_media (mobile / API-shaped)
-  for (const m of html.matchAll(/"carousel_media"[\s\S]{0,60000}/g)) {
-    const block = m[0]
-    for (const u of block.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
-      push(u[1])
-    }
-    for (const u of block.matchAll(/"url"\s*:\s*"(https:\/\/scontent[^"\\]+)/g)) {
-      push(u[1])
-    }
+  // 2) embed page <img> tags that are post media (-15)
+  for (const m of html.matchAll(/<img[^>]+src=["'](https:\/\/scontent[^"']+)["']/gi)) {
+    if (/\/v\/t51\.[\d.]+-15\//i.test(m[1])) push(m[1])
   }
 
-  push(meta(html, 'og:image'))
-  push(meta(html, 'og:image:secure_url'))
-  push(meta(html, 'twitter:image'))
-
+  // 3) display_url anywhere, still filtered
   for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
     push(m[1])
   }
-  for (const m of html.matchAll(/"image_versions2"[\s\S]{0,1200}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
-    push(m[1])
-  }
-  for (const m of html.matchAll(/"src"\s*:\s*"(https:\/\/scontent[^"\\]+)/g)) {
-    push(m[1])
-  }
-  for (const m of html.matchAll(/srcset=["']([^"']+)["']/gi)) {
-    for (const part of m[1].split(',')) {
-      const url = part.trim().split(/\s+/)[0]
-      if (url && /scontent|cdninstagram/i.test(url)) push(url)
-    }
-  }
-  for (const m of html.matchAll(/<img[^>]+src=["'](https:\/\/scontent[^"']+)["']/gi)) {
-    push(m[1])
+
+  // 4) og:image only if still empty
+  if (candidates.length === 0) {
+    push(meta(html, 'og:image'))
+    push(meta(html, 'og:image:secure_url'))
   }
 
-  // Prefer larger variants: drop tiny when we have full
-  const unique: string[] = []
-  const baseSeen = new Set<string>()
-  // Sort so full-size (no s240) come first
-  const ranked = [...out].sort((a, b) => {
+  // Rank full-size first, dedupe by cache key
+  const ranked = [...candidates].sort((a, b) => {
     const score = (u: string) =>
-      /e35_tt6|e35_|s1080|p1080/i.test(u) ? 0 : /s640|s480/i.test(u) ? 1 : 2
+      /e35_tt6|e35_(?!p)|s1080|p1080/i.test(u) ? 0 : /s640|s480|p240|s240/i.test(u) ? 2 : 1
     return score(a) - score(b)
   })
+  const unique: string[] = []
+  const seen = new Set<string>()
   for (const u of ranked) {
-    // Base without size query noise — use ig_cache_key when present
-    let base = u
-    const ck = u.match(/ig_cache_key=([^&]+)/)
-    if (ck) base = ck[1]
-    else base = u.split('?')[0]
-    if (baseSeen.has(base)) continue
-    baseSeen.add(base)
+    const k = cacheKey(u)
+    if (seen.has(k)) continue
+    seen.add(k)
     unique.push(u)
   }
-  return unique.slice(0, 30)
+  return unique.slice(0, 20)
 }
 
 function collectVideo(html: string): string | null {
@@ -297,7 +294,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const u = j.author_url.split('/').filter(Boolean).pop()
             if (u) username = u
           }
-          // Caption often starts with real handle: "nieng_10 on November…"
           const fromCap = caption.match(/^([A-Za-z0-9._]+)\s+on\s+/)
           if (fromCap) username = fromCap[1]
           thumb = j.thumbnail_url || null
@@ -318,42 +314,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    images = collectImages(html)
-    playUrl = collectVideo(html) || undefined
-
+    // Prefer embed page for Instagram carousels (cleaner media list)
     if (platform === 'instagram' && parsed.shortcode) {
       try {
-        const { html: emb } = await fetchHtml(`https://www.instagram.com/p/${parsed.shortcode}/embed/`)
-        const embImages = collectImages(emb)
-        for (const u of embImages) {
-          if (!images.some((existing) => {
-            const a = existing.match(/ig_cache_key=([^&]+)/)?.[1] || existing.split('?')[0]
-            const b = u.match(/ig_cache_key=([^&]+)/)?.[1] || u.split('?')[0]
-            return a === b
-          })) {
-            images.push(u)
-          }
-        }
+        const { html: emb } = await fetchHtml(
+          `https://www.instagram.com/p/${parsed.shortcode}/embed/captioned/`,
+        )
+        images = collectImages(emb)
         if (!playUrl) playUrl = collectVideo(emb) || undefined
-        if (!caption) {
-          caption = meta(emb, 'og:description') || meta(emb, 'og:title') || caption
-        }
+        if (!caption) caption = meta(emb, 'og:description') || meta(emb, 'og:title') || ''
       } catch {
         /* ignore */
       }
+    }
 
-      // Optional mirror for extra slides when Instagram shell is thin
-      if (images.length < 2) {
-        try {
-          const { html: dd } = await fetchHtml(`https://www.ddinstagram.com/p/${parsed.shortcode}/`)
-          const more = collectImages(dd)
-          for (const u of more) {
-            if (!images.some((e) => e.split('?')[0] === u.split('?')[0])) images.push(u)
-          }
-        } catch {
-          /* ignore */
-        }
+    if (images.length === 0) {
+      images = collectImages(html)
+      playUrl = playUrl || collectVideo(html) || undefined
+    } else {
+      const more = collectImages(html)
+      for (const u of more) {
+        if (!images.some((e) => cacheKey(e) === cacheKey(u))) images.push(u)
       }
+      if (!playUrl) playUrl = collectVideo(html) || undefined
     }
 
     if (!caption) {
@@ -364,11 +347,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ''
     }
     caption = decodeHtml(caption)
+
+    // Strip oembed noise: 'user on Date: "caption".' → keep readable caption
+    const oembedNoise = caption.match(/^[A-Za-z0-9._]+\s+on\s+[A-Za-z]+\s+\d+,\s+\d+:\s*["“]?(.*?)["”]?\.?\s*$/)
+    if (oembedNoise && oembedNoise[1]) {
+      caption = oembedNoise[1].trim()
+    }
+
     if (!thumb) thumb = meta(html, 'og:image')
-    if (thumb && !images.some((u) => u.split('?')[0] === thumb!.split('?')[0])) images.unshift(thumb)
+    // Do NOT unshift random og:image if we already have carousel slides
+    if (images.length === 0 && thumb && isPostMediaUrl(thumb)) images.push(thumb)
 
     if (!parsed.username) {
-      const fromCap = caption.match(/^([A-Za-z0-9._]+)\s+on\s+/)
+      const fromCap = (caption || '').match(/^([A-Za-z0-9._]+)\s+on\s+/)
       if (fromCap) username = fromCap[1]
       else {
         const title = meta(html, 'og:title') || ''
@@ -381,6 +372,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (platform === 'instagram' && images.length === 0 && parsed.shortcode) {
       const media = await igMediaUrl(parsed.shortcode)
       if (media) images.push(media)
+    }
+
+    // Final filter + dedupe
+    {
+      const seen = new Set<string>()
+      images = images.filter((u) => {
+        if (!isPostMediaUrl(u)) return false
+        const k = cacheKey(u)
+        if (seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
     }
 
     if (images.length === 0 && !playUrl) {
@@ -406,7 +409,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       views: 0,
       mediaType: 'library' as const,
       platform,
-      images: images.length ? images : playUrl ? [thumb || playUrl] : [],
+      images: images.length ? images : playUrl ? [thumb || playUrl].filter(Boolean) : [],
       playUrl,
       coverUrl: images[0] || thumb || undefined,
       downloadUrl: playUrl,
