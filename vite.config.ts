@@ -12,6 +12,7 @@ export default defineConfig({
         dashboard: resolve(__dirname, 'dashboard.html'),
         admin: resolve(__dirname, 'admin.html'),
         discord: resolve(__dirname, 'discord.html'),
+        docs: resolve(__dirname, 'docs.html'),
         safety: resolve(__dirname, 'safety/index.html'),
       },
     },
