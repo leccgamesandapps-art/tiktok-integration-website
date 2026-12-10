@@ -32,6 +32,7 @@ export type TikTokVideo = {
   coverUrl?: string
   downloadUrl?: string
   linkKind?: LinkKind
+  extractionNote?: string
 }
 
 export const DEMO_TIKTOK_PROFILE: TikTokProfile = {
@@ -335,15 +336,29 @@ async function lookupSocialPost(link: string, platform: 'instagram' | 'threads')
         { signal: controller.signal },
       )
       clearTimeout(timer)
-      const data = (await res.json()) as { ok: boolean; error?: string; video?: TikTokVideo }
+      const data = (await res.json()) as {
+        ok: boolean
+        error?: string
+        extraction_note?: string
+        video?: TikTokVideo
+      }
 
       if (res.ok && data.ok && data.video) {
+        const v = data.video
+        // Respect extractor classification (reel = video, carousel = library)
+        const mediaType =
+          v.mediaType === 'video'
+            ? 'video'
+            : platform === 'threads'
+              ? 'library'
+              : v.mediaType || 'library'
         return {
-          ...data.video,
+          ...v,
           platform,
-          mediaType: 'library',
+          mediaType,
           linkKind: parsed.linkKind,
-          link: data.video.link || parsed.link,
+          link: v.link || parsed.link,
+          extractionNote: data.extraction_note,
         }
       }
       lastError = data.error || lastError
@@ -381,10 +396,22 @@ export function videoById(id: string): TikTokVideo | undefined {
   return KNOWN_VIDEOS.find((v) => v.videoId === id)
 }
 
-export function isLibraryPost(v: Pick<TikTokVideo, 'mediaType' | 'images' | 'platform'>) {
-  if (v.platform === 'instagram' || v.platform === 'threads') return true
+/**
+ * Classification rules:
+ * TikTok: library if images; else single video
+ * Instagram: library if images/carousel; pure reel video = single
+ * Threads: always library
+ */
+export function isLibraryPost(v: Pick<TikTokVideo, 'mediaType' | 'images' | 'platform' | 'playUrl'>) {
+  if (v.platform === 'threads') return true
   if (v.mediaType === 'library' || v.mediaType === 'images') return true
-  return !!(v.images && v.images.length > 0)
+  if (v.mediaType === 'video') return false
+  if (v.images && v.images.length > 0) return true
+  if (v.platform === 'instagram') {
+    // images empty + playUrl → single reel
+    return !v.playUrl
+  }
+  return false
 }
 
 export function isImagePost(v: Pick<TikTokVideo, 'mediaType' | 'images' | 'playUrl' | 'platform'>) {
