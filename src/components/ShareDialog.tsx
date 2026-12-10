@@ -12,6 +12,7 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
   const [busy, setBusy] = useState(false)
   const [savedYour, setSavedYour] = useState('')
   const [err, setErr] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
 
   useEffect(() => {
     setShareUrl('')
@@ -19,6 +20,7 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
     setYourCode('')
     setSavedYour('')
     setErr('')
+    setSuccessMsg('')
   }, [video?.videoId])
 
   if (!video || !user) return null
@@ -42,6 +44,7 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
   const createShareUrl = async () => {
     setBusy(true)
     setErr('')
+    setSuccessMsg('')
     try {
       const res = await fetch('/api/share?action=create-public', {
         method: 'POST',
@@ -49,10 +52,11 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
         body: JSON.stringify(snap()),
       })
       const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed')
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to create share link')
       setShareUrl(data.url)
       setShareCode(data.shareCode)
       toast('Share link ready')
+      setSuccessMsg('Share link created successfully.')
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not create share URL')
     }
@@ -67,6 +71,7 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
     }
     setBusy(true)
     setErr('')
+    setSuccessMsg('')
     try {
       const res = await fetch('/api/share?action=set-yourcode', {
         method: 'POST',
@@ -74,15 +79,16 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
         body: JSON.stringify({ ...snap(), yourCode: code }),
       })
       const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed')
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save YourCode')
       setSavedYour(data.yourCode)
       if (data.shareUrl) {
         setShareUrl(data.shareUrl)
         setShareCode(data.shareCode || '')
       }
       toast(`YourCode “${data.yourCode}” saved for Discord`)
+      setSuccessMsg(`YourCode “${data.yourCode}” is now linked to this save. Use it in Discord with /keepclip share.`)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save YourCode')
+      setErr(e instanceof Error ? e.message : 'Could not save YourCode. Check your connection and try again.')
     }
     setBusy(false)
   }
@@ -148,16 +154,17 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
           disabled={busy || yourCode.length < 3}
           onClick={() => void saveYourCode()}
         >
-          Save YourCode to account
+          {busy ? 'Saving…' : 'Save YourCode to account'}
         </button>
         {savedYour && (
-          <p className="fine" style={{ marginTop: 8 }}>
+          <p className="fine" style={{ marginTop: 8, color: 'var(--accent)' }}>
             Saved. Discord:{' '}
             <code className="mono">/keepclip share username:someone yourcode:{savedYour}</code>
           </p>
         )}
       </div>
 
+      {successMsg && <p className="fine" style={{ color: '#2a7f3e', marginTop: 12 }}>{successMsg}</p>}
       {err && <p className="field-error">{err}</p>}
       <div className="modal-actions">
         <button type="button" className="btn btn-ghost" onClick={onClose}>

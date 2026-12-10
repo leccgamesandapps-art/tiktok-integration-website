@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Keepclip — Docs</title>
+    <meta name="description" content="Documentation for Keepclip — versions, features, and safety." />
+    <style>
+      :root {
+        --paper: #f2ebdd;
+        --ink: #1d1a16;
+        --ink-2: #4a443b;
+        --accent: #e0502a;
+        --rule: #d6cab2;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 16px/1.6 system-ui, -apple-system, sans-serif;
+      }
+      .wrap { max-width: 800px; margin: 0 auto; padding: 40px 20px 80px; }
+      header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+      .logo-mark {
+        width: 36px; height: 36px;
+        background: var(--ink); color: var(--paper);
+        display: grid; place-items: center;
+        border-radius: 9px; font-weight: 800; font-size: 18px;
+      }
+      h1 { font-size: 2.2rem; margin: 0 0 8px; }
+      h2 { font-size: 1.5rem; margin: 48px 0 16px; padding-top: 24px; border-top: 1px solid var(--rule); }
+      h2:first-of-type { border-top: 0; margin-top: 16px; }
+      p, li { color: var(--ink-2); }
+      a { color: var(--accent); }
+      .nav { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 32px; }
+      .nav a {
+        text-decoration: none; font-weight: 600; padding: 8px 14px;
+        border: 1.5px solid var(--ink); border-radius: 999px; color: var(--ink);
+      }
+      .nav a:hover { background: var(--ink); color: var(--paper); }
+      .version-card {
+        border: 1px solid var(--rule); border-radius: 12px; padding: 16px; margin: 16px 0;
+        background: #fffdf8;
+      }
+      .version-card h3 { margin: 0 0 8px; }
+      .badge { display: inline-block; background: var(--accent); color: white; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+      .btn-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+      .btn {
+        display: inline-block; padding: 10px 18px; border-radius: 999px; text-decoration: none;
+        font-weight: 600; border: 1.5px solid var(--ink); color: var(--ink);
+      }
+      .btn:hover { background: var(--ink); color: var(--paper); }
+      .btn-accent { background: var(--accent); color: white; border-color: var(--accent); }
+      .btn-accent:hover { opacity: 0.9; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="logo-mark">K</div>
+        <strong>Keepclip Docs</strong>
+      </header>
+
+      <h1 id="home">Documentation</h1>
+      <p>Welcome to the Keepclip documentation. Keepclip is a private cloud archive for saving posts from TikTok, Instagram, and Threads so you can watch and download them later — even if the originals disappear.</p>
+
+      <div class="nav">
+        <a href="#home">Home</a>
+        <a href="#version">Versions</a>
+        <a href="#safety">Safety</a>
+      </div>
+
+      <section id="version">
+        <h2>Version History</h2>
+        <p>Current release: <span class="badge">V1 A1.3 · 1.0.3-officialA1</span></p>
+
+        <div class="version-card">
+          <h3>V1 A1.3 — 1.0.3-officialA1 <span class="badge">Latest</span></h3>
+          <ul>
+            <li>Fixed YourCode save failures on the website and Discord share command reliability</li>
+            <li>Improved multi-platform link handling (TikTok, Instagram, Threads) for any link type (open, shared, short, etc.)</li>
+            <li>Better library support for multi-image + video posts and single reels</li>
+            <li>Discord share posts now use rich embeds</li>
+            <li>Added this documentation page</li>
+            <li>UI polish across dashboard #link and #saved</li>
+          </ul>
+        </div>
+
+        <div class="version-card">
+          <h3>V1 A1.2</h3>
+          <ul>
+            <li>Added Discord bot interactions (/keepclip connect, verify, disconnect, share)</li>
+            <li>YourCode system for sharing specific saved items to Discord</li>
+            <li>Fixed Discord signature verification and body parsing</li>
+          </ul>
+        </div>
+
+        <div class="version-card">
+          <h3>V1 A1.1</h3>
+          <ul>
+            <li>Initial multi-platform support (Instagram & Threads libraries)</li>
+            <li>Cloud save improvements and permanent media URLs</li>
+            <li>Better error handling on link resolution</li>
+          </ul>
+        </div>
+
+        <div class="version-card">
+          <h3>V1 A1</h3>
+          <ul>
+            <li>Initial release — TikTok video saving, dashboard, accounts</li>
+            <li>Basic link paste, save, watch, download, delete</li>
+            <li>Stub data and local storage</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="safety">
+        <h2>Safety</h2>
+        <p>
+          Keepclip is designed for private personal archives. Please only save content you have the right to keep.
+          We do not host public content or allow redistribution without permission. Review our legal pages for full details.
+        </p>
+        <div class="btn-row">
+          <a class="btn btn-accent" href="/safety#terms">Terms of Service</a>
+          <a class="btn" href="/safety#policy">Privacy Policy</a>
+        </div>
+        <p style="margin-top: 16px;" class="muted">
+          Safety overview: Keepclip stores media in your private cloud (Vercel Blob). We request only the permissions needed
+          for TikTok Login Kit. You control your data and can delete anything at any time.
+        </p>
+      </section>
+    </div>
+  </body>
+</html>
