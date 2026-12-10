@@ -1,5 +1,7 @@
 export type Platform = 'tiktok' | 'instagram' | 'threads'
 
+export type LinkKind = 'post' | 'share' | 'short'
+
 export type TikTokProfile = {
   username: string
   name: string
@@ -29,6 +31,7 @@ export type TikTokVideo = {
   playUrl?: string
   coverUrl?: string
   downloadUrl?: string
+  linkKind?: LinkKind
 }
 
 export const DEMO_TIKTOK_PROFILE: TikTokProfile = {
@@ -86,7 +89,7 @@ export const KNOWN_VIDEOS: TikTokVideo[] = [
 ]
 
 export type LinkParseResult =
-  | { ok: true; username: string | null; videoId: string | null; link: string; platform: Platform }
+  | { ok: true; username: string | null; videoId: string | null; link: string; platform: Platform; linkKind: LinkKind }
   | { ok: false; reason: string }
 
 export function detectPlatform(raw: string): Platform | null {
@@ -96,6 +99,26 @@ export function detectPlatform(raw: string): Platform | null {
   if (value.includes('instagram.com') || value.includes('instagr.am')) return 'instagram'
   if (value.includes('tiktok.com') || value.includes('vm.tiktok') || value.includes('vt.tiktok')) return 'tiktok'
   return null
+}
+
+export function detectLinkKind(raw: string, platform?: Platform | null): LinkKind {
+  const value = raw.trim().toLowerCase()
+  const p = platform || detectPlatform(raw)
+  if (!p) return 'post'
+  if (p === 'tiktok') {
+    if (value.includes('vm.tiktok.com') || value.includes('vt.tiktok.com')) return 'short'
+    if (value.includes('/share/') || value.includes('/t/')) return 'share'
+    return 'post'
+  }
+  if (p === 'instagram') {
+    if (value.includes('/share/')) return 'share'
+    return 'post'
+  }
+  if (p === 'threads') {
+    if (value.includes('/share/') || value.includes('/t/')) return 'share'
+    return 'post'
+  }
+  return 'post'
 }
 
 export function parseTikTokLink(raw: string): LinkParseResult {
@@ -114,6 +137,8 @@ export function parseTikTokLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Use a TikTok video or photo link.' }
   }
 
+  const linkKind = detectLinkKind(value, 'tiktok')
+
   const m = url.pathname.match(/\/@([^/]+)\/(video|photo)\/(\d+)/)
   if (m) {
     const kind = m[2]
@@ -123,16 +148,17 @@ export function parseTikTokLink(raw: string): LinkParseResult {
       videoId: m[3],
       link: `https://www.tiktok.com/@${m[1]}/${kind}/${m[3]}`,
       platform: 'tiktok',
+      linkKind,
     }
   }
 
   const m2 = url.pathname.match(/\/(?:video|photo)\/(\d+)/)
   if (m2) {
-    return { ok: true, username: null, videoId: m2[1], link: url.toString(), platform: 'tiktok' }
+    return { ok: true, username: null, videoId: m2[1], link: url.toString(), platform: 'tiktok', linkKind }
   }
 
   if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com' || url.pathname.length > 1) {
-    return { ok: true, username: null, videoId: null, link: url.toString(), platform: 'tiktok' }
+    return { ok: true, username: null, videoId: null, link: url.toString(), platform: 'tiktok', linkKind: linkKind === 'post' ? 'short' : linkKind }
   }
 
   return { ok: false, reason: 'Use a TikTok video or photo link.' }
@@ -154,16 +180,25 @@ export function parseInstagramLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Use an Instagram post or reel link.' }
   }
 
+  const linkKind = detectLinkKind(value, 'instagram')
+
   const m = url.pathname.match(/\/(?:p|reel|reels|tv|share)\/([A-Za-z0-9_-]+)/)
   if (m) {
-    const kind = url.pathname.includes('/reel') ? 'reel' : url.pathname.includes('/tv') ? 'tv' : url.pathname.includes('/share') ? 'share' : 'p'
+    const kindRaw = (url.pathname.match(/\/(p|reel|reels|tv|share)/i) || [])[1] || 'p'
+    const kind = kindRaw.toLowerCase() === 'reels' ? 'reel' : kindRaw.toLowerCase()
+    const finalKind = kind === 'share' ? 'p' : kind
     return {
       ok: true,
       username: null,
       videoId: m[1],
-      link: `https://www.instagram.com/${kind}/${m[1]}/`,
+      link: `https://www.instagram.com/${finalKind}/${m[1]}/`,
       platform: 'instagram',
+      linkKind,
     }
+  }
+
+  if (url.pathname.length > 2) {
+    return { ok: true, username: null, videoId: null, link: url.toString(), platform: 'instagram', linkKind }
   }
 
   return { ok: false, reason: 'Use a public Instagram /p/, /reel/, /tv/, or /share/ link.' }
@@ -185,6 +220,8 @@ export function parseThreadsLink(raw: string): LinkParseResult {
     return { ok: false, reason: 'Use a Threads post link (threads.net).' }
   }
 
+  const linkKind = detectLinkKind(value, 'threads')
+
   const mPost = url.pathname.match(/\/@([^/]+)\/post\/([A-Za-z0-9_-]+)/)
   if (mPost) {
     return {
@@ -193,6 +230,7 @@ export function parseThreadsLink(raw: string): LinkParseResult {
       videoId: mPost[2],
       link: `https://www.threads.net/@${mPost[1]}/post/${mPost[2]}`,
       platform: 'threads',
+      linkKind,
     }
   }
 
@@ -204,6 +242,7 @@ export function parseThreadsLink(raw: string): LinkParseResult {
       videoId: mT[1],
       link: `https://www.threads.net/t/${mT[1]}`,
       platform: 'threads',
+      linkKind: 'share',
     }
   }
 
@@ -215,7 +254,12 @@ export function parseThreadsLink(raw: string): LinkParseResult {
       videoId: mShare[1],
       link: `https://www.threads.net/share/${mShare[1]}`,
       platform: 'threads',
+      linkKind: 'share',
     }
+  }
+
+  if (url.pathname.length > 2) {
+    return { ok: true, username: null, videoId: null, link: url.toString(), platform: 'threads', linkKind }
   }
 
   return { ok: false, reason: 'Use a public Threads /@user/post/…, /t/…, or /share/… link.' }
@@ -251,7 +295,12 @@ export async function lookupTikTokVideo(link: string): Promise<TikTokVideo> {
       const data = (await res.json()) as { ok: boolean; error?: string; video?: TikTokVideo }
 
       if (res.ok && data.ok && data.video) {
-        return { ...data.video, platform: data.video.platform || 'tiktok' }
+        return {
+          ...data.video,
+          platform: 'tiktok',
+          linkKind: parsed.linkKind,
+          link: data.video.link || parsed.link,
+        }
       }
       lastError = data.error || lastError
       if (res.status >= 500 || /timeout|timed out|failed to resolve/i.test(lastError)) {
@@ -289,7 +338,13 @@ async function lookupSocialPost(link: string, platform: 'instagram' | 'threads')
       const data = (await res.json()) as { ok: boolean; error?: string; video?: TikTokVideo }
 
       if (res.ok && data.ok && data.video) {
-        return { ...data.video, platform, mediaType: 'library' }
+        return {
+          ...data.video,
+          platform,
+          mediaType: 'library',
+          linkKind: parsed.linkKind,
+          link: data.video.link || parsed.link,
+        }
       }
       lastError = data.error || lastError
       if (res.status >= 500 || /timeout|timed out|failed to resolve/i.test(lastError)) {
@@ -347,4 +402,10 @@ export function platformLabel(p: Platform): string {
   if (p === 'instagram') return 'Instagram'
   if (p === 'threads') return 'Threads'
   return 'TikTok'
+}
+
+export function linkKindLabel(kind?: LinkKind): string {
+  if (kind === 'share') return 'Share link'
+  if (kind === 'short') return 'Short link'
+  return 'Post link'
 }
