@@ -4,13 +4,12 @@ import { Modal } from '../../components/Modal'
 import { ShareDialog } from '../../components/ShareDialog'
 import { Poster } from '../../components/Poster'
 import { toast } from '../../components/Toast'
-import { isLibraryPost, platformLabel, platformOf, type Platform } from '../../fixtures'
+import { isLibraryPost, linkKindLabel, platformLabel, platformOf, type Platform } from '../../fixtures'
 import {
   actions,
   downloadVideo,
   fmtDate,
   fmtDateTime,
-  fmtDuration,
   go,
   openTikTok,
   resolvePlayableUrl,
@@ -114,6 +113,7 @@ export function SavedView() {
                       : v.remoteSynced || v.permanentPlayUrl
                         ? 'Video · permanent cloud'
                         : 'Video'}
+                    {v.linkKind ? ` · ${linkKindLabel(v.linkKind)}` : ''}
                   </span>
                   <a href={`#${savedHash(v)}`} className="lib-caption">{v.caption}</a>
                   <dl className="lib-meta">
@@ -274,7 +274,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
   return (
     <section className="view rise">
       <a className="back" href="#saved"><IconBack size={16} /> All saved</a>
-      <p className="kicker">{plat === 'instagram' || plat === 'threads' ? `${platformLabel(plat)} library` : lib ? 'Library folder' : 'Saved video'}</p>
+      <p className="kicker">{platformLabel(plat)} · {lib ? 'Library' : 'Video'}</p>
       <h1 className="view-title" style={{ maxWidth: '20ch' }}>{(video.caption || 'Untitled').slice(0, 80)}</h1>
       <div className="detail">
         <div className="player is-playing">
@@ -303,6 +303,7 @@ export function SavedDetailView({ hash }: { hash: string }) {
         <div className="detail-info">
           <dl className="facts">
             <div><dt>Source</dt><dd>{platformLabel(plat)}</dd></div>
+            {video.linkKind && <div><dt>Link type</dt><dd>{linkKindLabel(video.linkKind)}</dd></div>}
             <div><dt>Type</dt><dd>{lib ? `Library · ${photoCount} photo${photoCount === 1 ? '' : 's'}${playSrc || video.permanentPlayUrl ? ' + video' : ''}` : 'Video'}</dd></div>
             <div><dt>By</dt><dd>@{video.username}</dd></div>
             <div><dt>Published</dt><dd>{fmtDateTime(video.publishedAt)}</dd></div>
