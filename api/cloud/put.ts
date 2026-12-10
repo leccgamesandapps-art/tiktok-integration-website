@@ -6,6 +6,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
  * and merges full save metadata into users/{ownerId}/index.json
  * so libraries never vanish across days/devices.
  */
+export const config = { maxDuration: 60 }
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
@@ -35,6 +37,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { put, list } = await import('@vercel/blob')
     const saved: Record<string, string> = {}
 
+    function refererFor(src: string): string {
+      if (/cdninstagram|instagram\.com|fbcdn/i.test(src)) return 'https://www.instagram.com/'
+      if (/threads\.net|threads\.com/i.test(src)) return 'https://www.threads.net/'
+      if (/tiktokcdn|tiktok\.com|musical\.ly/i.test(src)) return 'https://www.tiktok.com/'
+      return 'https://www.google.com/'
+    }
+
     async function store(part: string, src: string) {
       if (!src || !/^https?:\/\//i.test(src)) return
       if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) {
@@ -44,12 +53,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const upstream = await fetch(src, {
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Referer: 'https://www.tiktok.com/',
-          Accept: '*/*',
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+          Referer: refererFor(src),
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
         },
       })
-      if (!upstream.ok) return
+      if (!upstream.ok) {
+        console.warn('cloud store fetch failed', part, upstream.status, src.slice(0, 80))
+        return
+      }
       const buf = Buffer.from(await upstream.arrayBuffer())
       if (!buf.length) return
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
@@ -77,8 +89,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (media.coverUrl) await store('cover', media.coverUrl)
     if (Array.isArray(media.images)) {
-      for (let i = 0; i < media.images.length; i++) {
-        await store(`img_${i}`, media.images[i])
+      // Archive every carousel slide (cap 20)
+      const imgs = media.images.slice(0, 20)
+      for (let i = 0; i < imgs.length; i++) {
+        await store(`img_${i}`, imgs[i])
       }
     }
 
