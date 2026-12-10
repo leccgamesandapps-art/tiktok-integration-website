@@ -12,7 +12,6 @@ const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
 function decodeHtml(s: string): string {
-  // Build entity names without writing literal HTML entities into this source file
   const amp = ['&', 'a', 'm', 'p', ';'].join('')
   const quot = ['&', 'q', 'u', 'o', 't', ';'].join('')
   return s
@@ -48,7 +47,7 @@ function collectImages(html: string): string[] {
     if (!u) return
     u = decodeHtml(u)
     if (!/^https?:\/\//i.test(u)) return
-    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\.css|\.js/i.test(u)) return
+    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\.css|\.js|profile_pic/i.test(u)) return
     if (seen.has(u)) return
     seen.add(u)
     out.push(u)
@@ -59,7 +58,13 @@ function collectImages(html: string): string[] {
   for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
     push(m[1])
   }
-  for (const m of html.matchAll(/"image_versions2"[\s\S]{0,500}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
+  for (const m of html.matchAll(/"image_versions2"[\s\S]{0,800}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
+    push(m[1])
+  }
+  for (const m of html.matchAll(/"carousel_media"[\s\S]{0,2000}?"display_url"\s*:\s*"(https:[^"\\]+)/g)) {
+    push(m[1])
+  }
+  for (const m of html.matchAll(/"src"\s*:\s*"(https:\/\/scontent[^"\\]+)/g)) {
     push(m[1])
   }
   for (const m of html.matchAll(/<img[^>]+src=["'](https:\/\/scontent[^"']+)["']/gi)) {
@@ -68,7 +73,7 @@ function collectImages(html: string): string[] {
   for (const m of html.matchAll(/content=["'](https:\/\/scontent[^"']+)["']/gi)) {
     push(m[1])
   }
-  return out.slice(0, 20)
+  return out.slice(0, 30)
 }
 
 function collectVideo(html: string): string | null {
@@ -275,7 +280,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     authorName = authorName || username
 
-    if (platform === 'instagram' && images.length === 0 && parsed.shortcode) {
+    if (platform === 'instagram' && images.length <= 1 && parsed.shortcode) {
       try {
         const { html: emb } = await fetchHtml(
           `https://www.instagram.com/p/${parsed.shortcode}/embed/`,
