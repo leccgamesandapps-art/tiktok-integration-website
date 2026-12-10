@@ -5,6 +5,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
  * ?platform=instagram|threads&url=
  * Always returns mediaType library (images, video, or both).
  * Supports /p/, /reel/, /tv/, /share/, /@user/post/, /t/ links.
+ * Extracts full carousels from edge_sidecar_to_children when available.
  */
 export const config = { maxDuration: 60 }
 
@@ -25,6 +26,7 @@ function decodeHtml(s: string): string {
     .join("'")
     .replace(/\\u0026/g, '&')
     .replace(/\\\//g, '/')
+    .replace(/\\/g, '/')
 }
 
 function meta(html: string, prop: string): string | null {
@@ -47,21 +49,39 @@ function collectImages(html: string): string[] {
     if (!u) return
     u = decodeHtml(u)
     if (!/^https?:\/\//i.test(u)) return
-    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\.css|\.js|profile_pic/i.test(u)) return
+    // Filter tiny profile pics, sprites, etc.
+    if (/s150x150|s320x320|favicon|sprite|rsrc\.php|\.css|\.js|profile_pic|s640x640/i.test(u)) return
     if (seen.has(u)) return
     seen.add(u)
     out.push(u)
   }
+
+  // Prefer carousel children (full multi-image posts)
+  const sidecarRe = /"edge_sidecar_to_children"[\s\S]{0,15000}?"edges"\s*:\s*\[([\s\S]{0,20000}?)\]/g
+  for (const block of html.matchAll(sidecarRe)) {
+    const edges = block[1] || ''
+    for (const m of edges.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
+      push(m[1])
+    }
+    for (const m of edges.matchAll(/"display_url"\s*:\s*"(https:\\u002F\\u002F[^"\\]+)"/g)) {
+      push(m[1])
+    }
+  }
+
   push(meta(html, 'og:image'))
   push(meta(html, 'og:image:secure_url'))
   push(meta(html, 'twitter:image'))
+
   for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
+    push(m[1])
+  }
+  for (const m of html.matchAll(/"display_url"\s*:\s*"(https:\\u002F\\u002F[^"\\]+)"/g)) {
     push(m[1])
   }
   for (const m of html.matchAll(/"image_versions2"[\s\S]{0,800}?"url"\s*:\s*"(https:[^"\\]+)/g)) {
     push(m[1])
   }
-  for (const m of html.matchAll(/"carousel_media"[\s\S]{0,2000}?"display_url"\s*:\s*"(https:[^"\\]+)/g)) {
+  for (const m of html.matchAll(/"carousel_media"[\s\S]{0,4000}?"display_url"\s*:\s*"(https:[^"\\]+)/g)) {
     push(m[1])
   }
   for (const m of html.matchAll(/"src"\s*:\s*"(https:\/\/scontent[^"\\]+)/g)) {
@@ -73,7 +93,17 @@ function collectImages(html: string): string[] {
   for (const m of html.matchAll(/content=["'](https:\/\/scontent[^"']+)["']/gi)) {
     push(m[1])
   }
-  return out.slice(0, 30)
+
+  // Deduplicate by ignoring size query params roughly
+  const unique: string[] = []
+  const baseSeen = new Set<string>()
+  for (const u of out) {
+    const base = u.split('?')[0]
+    if (baseSeen.has(base)) continue
+    baseSeen.add(base)
+    unique.push(u)
+  }
+  return unique.slice(0, 30)
 }
 
 function collectVideo(html: string): string | null {
@@ -263,30 +293,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     images = collectImages(html)
     playUrl = collectVideo(html) || undefined
-    if (!caption) {
-      caption =
-        meta(html, 'og:description') ||
-        meta(html, 'twitter:description') ||
-        meta(html, 'og:title') ||
-        ''
-    }
-    if (!thumb) thumb = meta(html, 'og:image')
-    if (thumb && !images.includes(thumb)) images.unshift(thumb)
 
-    if (!parsed.username) {
-      const title = meta(html, 'og:title') || ''
-      const um = title.match(/@([\w.]+)/) || title.match(/^([\w.]+)\s/)
-      if (um) username = um[1].replace(/^@/, '')
-    }
-    authorName = authorName || username
-
-    if (platform === 'instagram' && images.length <= 1 && parsed.shortcode) {
+    // Always try embed for Instagram to get full carousel
+    if (platform === 'instagram' && parsed.shortcode) {
       try {
-        const { html: emb } = await fetchHtml(
-          `https://www.instagram.com/p/${parsed.shortcode}/embed/`,
-        )
-        for (const u of collectImages(emb)) {
-          if (!images.includes(u)) images.push(u)
+        const { html: emb } = await fetchHtml(`https://www.instagram.com/p/${parsed.shortcode}/embed/`)
+        const embImages = collectImages(emb)
+        for (const u of embImages) {
+          if (!images.some((existing) => existing.split('?')[0] === u.split('?')[0])) images.push(u)
         }
         if (!playUrl) playUrl = collectVideo(emb) || undefined
         if (!caption) {
@@ -296,6 +310,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         /* ignore */
       }
     }
+
+    if (!caption) {
+      caption =
+        meta(html, 'og:description') ||
+        meta(html, 'twitter:description') ||
+        meta(html, 'og:title') ||
+        ''
+    }
+    if (!thumb) thumb = meta(html, 'og:image')
+    if (thumb && !images.some((u) => u.split('?')[0] === thumb!.split('?')[0])) images.unshift(thumb)
+
+    if (!parsed.username) {
+      const title = meta(html, 'og:title') || ''
+      const um = title.match(/@([\w.]+)/) || title.match(/^([\w.]+)\s/)
+      if (um) username = um[1].replace(/^@/, '')
+    }
+    authorName = authorName || username
 
     if (platform === 'instagram' && images.length === 0 && parsed.shortcode) {
       const media = await igMediaUrl(parsed.shortcode)
