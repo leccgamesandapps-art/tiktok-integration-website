@@ -1,13 +1,53 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Instagram + Threads resolver (one Hobby function).
+ * Instagram + Threads resolver.
+ * Option B: paid public resolvers first (full carousels), then public scrape fallback.
  * TikTok stays on /api/tiktok/resolve — untouched.
+ *
+ * Env (set on Vercel):
+ *   SOCIALFETCH_API_KEY  — preferred (x-api-key)
+ *   IGRAM_API_KEY        — secondary (Authorization: Bearer)
  */
 export const config = { maxDuration: 60 }
 
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+
+type VideoOut = {
+  videoId: string
+  link: string
+  caption: string
+  username: string
+  authorName: string
+  publishedAt: string
+  duration: number
+  hue: number
+  views: number
+  mediaType: 'video' | 'library'
+  platform: 'instagram' | 'threads'
+  images: string[]
+  playUrl?: string
+  coverUrl?: string
+  downloadUrl?: string
+  source?: string
+}
+
+type ExtractOk = {
+  ok: true
+  extraction_status: 'ok' | 'partial'
+  extraction_note?: string
+  media_count: number
+  video: VideoOut
+}
+
+type ExtractErr = {
+  ok: false
+  error: string
+  code: string
+}
+
+type ExtractResult = ExtractOk | ExtractErr
 
 function decodeHtml(s: string): string {
   if (!s) return ''
@@ -35,7 +75,6 @@ function decodeHtml(s: string): string {
   return out
 }
 
-/** Parse "user on Month DD, YYYY: caption" oembed titles. */
 function parseOembedTitle(title: string): { username?: string; caption: string } {
   const t = decodeHtml(title).trim()
   const handleMatch = t.match(/^([A-Za-z0-9._]+)\s+on\s+/)
@@ -65,7 +104,7 @@ function isPostImageUrl(u: string): boolean {
   if (!/^https?:\/\//i.test(u)) return false
   if (/s150x150|s240x240|s320x320|favicon|sprite|rsrc\.php|profile_pic/i.test(u)) return false
   if (/\/v\/t51\.\d+-19\//i.test(u) || /\/v\/t51\.2885-19\//i.test(u)) return false
-  return /cdninstagram|scontent|fbcdn|cdn\.threads/i.test(u)
+  return /cdninstagram|scontent|fbcdn|cdn\.threads|socialfetch|igram/i.test(u)
 }
 
 function cacheKey(u: string): string {
@@ -134,23 +173,254 @@ async function fetchHtml(url: string) {
   return { finalUrl: res.url || url, html: await res.text(), status: res.status }
 }
 
-async function extractInstagram(urlParam: string) {
+function parseIgShortcode(urlParam: string): {
+  ok: true
+  shortcode: string
+  link: string
+  isReel: boolean
+} | { ok: false; error: string } {
   let url: URL
   try {
     url = new URL(urlParam.startsWith('http') ? urlParam : `https://${urlParam}`)
   } catch {
-    return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+    return { ok: false, error: 'Unsupported URL' }
   }
   const host = url.hostname.replace(/^www\./, '').toLowerCase()
   if (host !== 'instagram.com' && host !== 'instagr.am') {
-    return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+    return { ok: false, error: 'Unsupported URL' }
   }
   const m = url.pathname.match(/\/(?:p|reel|reels|tv|share)\/([A-Za-z0-9_-]+)/)
-  if (!m) return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+  if (!m) return { ok: false, error: 'Unsupported URL' }
   const shortcode = m[1]
   const isReel = /\/reel/i.test(url.pathname)
   const kind = isReel ? 'reel' : url.pathname.includes('/tv') ? 'tv' : 'p'
-  const link = `https://www.instagram.com/${kind}/${shortcode}/`
+  return {
+    ok: true,
+    shortcode,
+    link: `https://www.instagram.com/${kind}/${shortcode}/`,
+    isReel,
+  }
+}
+
+/* ---------- Option B: Social Fetch ---------- */
+
+async function resolveSocialFetch(shortcode: string, link: string): Promise<ExtractResult | null> {
+  const key = process.env.SOCIALFETCH_API_KEY?.trim()
+  if (!key) return null
+
+  try {
+    const res = await fetch(
+      `https://api.socialfetch.dev/v2/instagram/media/${encodeURIComponent(shortcode)}?include=files`,
+      {
+        headers: {
+          'x-api-key': key,
+          Accept: 'application/json',
+        },
+      },
+    )
+    if (!res.ok) {
+      console.warn('socialfetch status', res.status)
+      return null
+    }
+    const body = (await res.json()) as {
+      data?: {
+        lookupStatus?: string
+        media?: {
+          id?: string
+          shortcode?: string
+          url?: string
+          kind?: string
+          mediaType?: string | null
+          caption?: string | null
+          createdAt?: string
+          owner?: { handle?: string; displayName?: string }
+          imageUrl?: string | null
+          thumbnailUrl?: string | null
+          videoUrl?: string | null
+          durationSec?: number | null
+          carousel?: Array<{
+            imageUrl?: string | null
+            videoUrl?: string | null
+            thumbnailUrl?: string | null
+            mediaType?: string | null
+          }> | null
+        } | null
+        files?: Array<{ url?: string; type?: string }> | null
+      }
+    }
+
+    if (body.data?.lookupStatus === 'not_found' || !body.data?.media) {
+      return {
+        ok: false,
+        error: 'Media unavailable. Post not found, deleted, or private.',
+        code: 'media_unavailable',
+      }
+    }
+
+    const m = body.data.media
+    const files = body.data.files || []
+    const images: string[] = []
+    let playUrl: string | undefined
+
+    // Prefer CDN files from include=files (stable order)
+    if (files.length) {
+      for (const f of files) {
+        if (!f.url) continue
+        if (/video|mp4/i.test(f.type || '') || /\.mp4(\?|$)/i.test(f.url)) {
+          if (!playUrl) playUrl = f.url
+        } else {
+          images.push(f.url)
+        }
+      }
+    }
+
+    // Carousel items from media.carousel
+    if (Array.isArray(m.carousel) && m.carousel.length) {
+      for (const item of m.carousel) {
+        if (item.videoUrl) {
+          if (!playUrl) playUrl = item.videoUrl
+        } else if (item.imageUrl) {
+          if (!images.includes(item.imageUrl)) images.push(item.imageUrl)
+        } else if (item.thumbnailUrl) {
+          if (!images.includes(item.thumbnailUrl)) images.push(item.thumbnailUrl)
+        }
+      }
+    }
+
+    if (!images.length && m.imageUrl) images.push(m.imageUrl)
+    if (!playUrl && m.videoUrl) playUrl = m.videoUrl
+
+    if (!images.length && !playUrl) return null
+
+    const pureVideo =
+      (m.mediaType === 'video' || m.kind === 'reel') && images.length === 0 && !!playUrl
+    const username = m.owner?.handle || 'instagram'
+    const authorName = m.owner?.displayName || username
+
+    return {
+      ok: true,
+      extraction_status: 'ok',
+      media_count: pureVideo ? 1 : Math.max(images.length, playUrl && images.length === 0 ? 1 : images.length),
+      video: {
+        videoId: m.shortcode || shortcode,
+        link: m.url || link,
+        caption: (m.caption || 'Instagram post').slice(0, 500),
+        username,
+        authorName,
+        publishedAt: m.createdAt || new Date().toISOString(),
+        duration: pureVideo ? Math.max(1, Math.round(m.durationSec || 1)) : 0,
+        hue: 280,
+        views: 0,
+        mediaType: pureVideo ? 'video' : 'library',
+        platform: 'instagram',
+        images: pureVideo ? [] : images,
+        playUrl: pureVideo ? playUrl : images.length ? undefined : playUrl,
+        coverUrl: images[0] || m.thumbnailUrl || m.imageUrl || undefined,
+        downloadUrl: pureVideo ? playUrl : undefined,
+        source: 'socialfetch',
+      },
+    }
+  } catch (err) {
+    console.warn('socialfetch error', err)
+    return null
+  }
+}
+
+/* ---------- Option B: IGramAPI ---------- */
+
+async function resolveIgram(link: string, shortcode: string, isReel: boolean): Promise<ExtractResult | null> {
+  const key = process.env.IGRAM_API_KEY?.trim()
+  if (!key) return null
+
+  try {
+    const res = await fetch(
+      `https://api.igramapi.com/v1/media?url=${encodeURIComponent(link)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${key}`,
+          Accept: 'application/json',
+        },
+      },
+    )
+    if (!res.ok) {
+      console.warn('igramapi status', res.status)
+      return null
+    }
+    const j = (await res.json()) as {
+      shortcode?: string
+      media_type?: string
+      video_url?: string | null
+      thumbnail?: string | null
+      caption?: string | null
+      author?: { username?: string; full_name?: string }
+      slides?: Array<{ type?: string; url?: string; thumbnail?: string }>
+      permalink?: string
+      taken_at?: number
+      duration?: number | null
+    }
+
+    const images: string[] = []
+    let playUrl: string | undefined
+
+    if (Array.isArray(j.slides) && j.slides.length) {
+      for (const s of j.slides) {
+        if (!s.url) continue
+        if (s.type === 'video' || /\.mp4(\?|$)/i.test(s.url)) {
+          if (!playUrl) playUrl = s.url
+        } else {
+          images.push(s.url)
+        }
+      }
+    }
+    if (!playUrl && j.video_url) playUrl = j.video_url
+    if (!images.length && j.media_type === 'image' && j.thumbnail) images.push(j.thumbnail)
+
+    if (!images.length && !playUrl) return null
+
+    const pureVideo =
+      (j.media_type === 'video' || isReel) && images.length === 0 && !!playUrl
+    const username = j.author?.username || 'instagram'
+    const authorName = j.author?.full_name || username
+
+    return {
+      ok: true,
+      extraction_status: 'ok',
+      media_count: pureVideo ? 1 : images.length || 1,
+      video: {
+        videoId: j.shortcode || shortcode,
+        link: j.permalink || link,
+        caption: (j.caption || 'Instagram post').slice(0, 500),
+        username,
+        authorName,
+        publishedAt: j.taken_at
+          ? new Date(j.taken_at * 1000).toISOString()
+          : new Date().toISOString(),
+        duration: pureVideo ? Math.max(1, Math.round(j.duration || 1)) : 0,
+        hue: 280,
+        views: 0,
+        mediaType: pureVideo ? 'video' : 'library',
+        platform: 'instagram',
+        images: pureVideo ? [] : images,
+        playUrl: pureVideo ? playUrl : images.length ? undefined : playUrl,
+        coverUrl: images[0] || j.thumbnail || undefined,
+        downloadUrl: pureVideo ? playUrl : undefined,
+        source: 'igramapi',
+      },
+    }
+  } catch (err) {
+    console.warn('igramapi error', err)
+    return null
+  }
+}
+
+/* ---------- Public scrape fallback ---------- */
+
+async function extractInstagramScrape(urlParam: string): Promise<ExtractResult> {
+  const parsed = parseIgShortcode(urlParam)
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, code: 'unsupported_url' }
+  }
+  const { shortcode, link, isReel } = parsed
 
   let caption = ''
   let username = 'instagram'
@@ -205,13 +475,13 @@ async function extractInstagram(urlParam: string) {
   }
   if (!playUrl) playUrl = collectVideo(html) || undefined
   if (!caption) {
-    const t = meta(html, 'og:description') || meta(html, 'twitter:description') || meta(html, 'og:title') || ''
+    const t =
+      meta(html, 'og:description') || meta(html, 'twitter:description') || meta(html, 'og:title') || ''
     const p = parseOembedTitle(t)
     caption = p.caption
     if (p.username && username === 'instagram') username = p.username
   }
   caption = decodeHtml(caption)
-  // final handle from caption if still default
   if (username === 'instagram') {
     const p = parseOembedTitle(caption)
     if (p.username) {
@@ -247,8 +517,9 @@ async function extractInstagram(urlParam: string) {
 
   if (!images.length && !playUrl) {
     return {
-      ok: false as const,
-      error: 'Media unavailable. This Instagram post may be private, deleted, or blocked from public access.',
+      ok: false,
+      error:
+        'Media unavailable. This Instagram post may be private, deleted, or blocked from public access.',
       code: 'media_unavailable',
     }
   }
@@ -256,12 +527,12 @@ async function extractInstagram(urlParam: string) {
   const pureVideo = !!playUrl && images.length === 0 && isReel
   const note =
     images.length > 0 && images.length < 5
-      ? 'Instagram public pages often expose only a subset of carousel slides without login. Saved all publicly accessible media.'
+      ? 'Partial public scrape (no paid resolver key or provider returned incomplete). Add SOCIALFETCH_API_KEY or IGRAM_API_KEY on Vercel for full carousels.'
       : undefined
 
   return {
-    ok: true as const,
-    extraction_status: note ? ('partial' as const) : ('ok' as const),
+    ok: true,
+    extraction_status: note ? 'partial' : 'ok',
     extraction_note: note,
     media_count: pureVideo ? 1 : images.length,
     video: {
@@ -274,26 +545,45 @@ async function extractInstagram(urlParam: string) {
       duration: pureVideo ? 1 : 0,
       hue: 280,
       views: 0,
-      mediaType: pureVideo ? ('video' as const) : ('library' as const),
-      platform: 'instagram' as const,
+      mediaType: pureVideo ? 'video' : 'library',
+      platform: 'instagram',
       images: pureVideo ? [] : images,
       playUrl: pureVideo ? playUrl : undefined,
       coverUrl: images[0] || thumb || undefined,
       downloadUrl: pureVideo ? playUrl : undefined,
+      source: 'scrape',
     },
   }
 }
 
-async function extractThreads(urlParam: string) {
+async function extractInstagram(urlParam: string): Promise<ExtractResult> {
+  const parsed = parseIgShortcode(urlParam)
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, code: 'unsupported_url' }
+  }
+
+  // 1) Social Fetch
+  const sf = await resolveSocialFetch(parsed.shortcode, parsed.link)
+  if (sf) return sf
+
+  // 2) IGramAPI
+  const ig = await resolveIgram(parsed.link, parsed.shortcode, parsed.isReel)
+  if (ig) return ig
+
+  // 3) Public scrape fallback
+  return extractInstagramScrape(urlParam)
+}
+
+async function extractThreads(urlParam: string): Promise<ExtractResult> {
   let url: URL
   try {
     url = new URL(urlParam.startsWith('http') ? urlParam : `https://${urlParam}`)
   } catch {
-    return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+    return { ok: false, error: 'Unsupported URL', code: 'unsupported_url' }
   }
   const host = url.hostname.replace(/^www\./, '').toLowerCase()
   if (host !== 'threads.net' && host !== 'threads.com') {
-    return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+    return { ok: false, error: 'Unsupported URL', code: 'unsupported_url' }
   }
 
   let link = url.toString()
@@ -310,7 +600,7 @@ async function extractThreads(urlParam: string) {
     shortcode = (mT || mShare)?.[1] || null
     if (mT) link = `https://www.threads.net/t/${mT[1]}`
     else if (mShare) link = `https://www.threads.net/share/${mShare[1]}`
-    else return { ok: false as const, error: 'Unsupported URL', code: 'unsupported_url' }
+    else return { ok: false, error: 'Unsupported URL', code: 'unsupported_url' }
   }
 
   const { finalUrl, html, status } = await fetchHtml(link)
@@ -346,11 +636,11 @@ async function extractThreads(urlParam: string) {
 
   if (!images.length && !playUrl) {
     return {
-      ok: false as const,
+      ok: false,
       error:
         status === 404
           ? 'This Threads post was not found (deleted or invalid link).'
-          : 'Media unavailable from Threads. Public pages often hide media from anonymous requests. Try a public /@user/post/… link.',
+          : 'Media unavailable from Threads. Public scrape is limited; a paid Threads resolver is not configured yet.',
       code: 'media_unavailable',
     }
   }
@@ -359,9 +649,8 @@ async function extractThreads(urlParam: string) {
     shortcode || `th_${Buffer.from(link).toString('base64url').slice(0, 16)}`
 
   return {
-    ok: true as const,
-    extraction_status: 'ok' as const,
-    extraction_note: undefined as string | undefined,
+    ok: true,
+    extraction_status: 'ok',
     media_count: images.length || (playUrl ? 1 : 0),
     video: {
       videoId,
@@ -373,12 +662,13 @@ async function extractThreads(urlParam: string) {
       duration: playUrl && !images.length ? 1 : 0,
       hue: 220,
       views: 0,
-      mediaType: 'library' as const,
-      platform: 'threads' as const,
+      mediaType: 'library',
+      platform: 'threads',
       images,
       playUrl: images.length ? undefined : playUrl,
       coverUrl: images[0] || undefined,
       downloadUrl: images.length ? undefined : playUrl,
+      source: 'scrape',
     },
   }
 }
@@ -416,6 +706,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       extraction_status: result.extraction_status,
       extraction_note: result.extraction_note,
       media_count: result.media_count,
+      source: result.video.source,
       video: result.video,
     })
   } catch (err) {
