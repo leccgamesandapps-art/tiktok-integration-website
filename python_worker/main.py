@@ -111,8 +111,7 @@ def collect_video(page: str) -> str | None:
 
 
 def parse_platform(url: str) -> str:
-    host = urlparse(url).hostname or ""
-    host = host.replace("www.", "").lower()
+    host = (urlparse(url).hostname or "").replace("www.", "").lower()
     if "threads" in host:
         return "threads"
     if "instagram" in host or "instagr.am" in host:
@@ -125,20 +124,6 @@ def ig_shortcode(url: str) -> str | None:
     return m.group(1) if m else None
 
 
-async function_fetch(url: str) -> str:
-    async with httpx.AsyncClient(follow_redirects=True, timeout=25.0) as client:
-        r = await client.get(
-            url,
-            headers={
-                "User-Agent": UA,
-                "Accept": "text/html,application/xhtml+xml",
-                "Accept-Language": "en-US,en;q=0.9",
-            },
-        )
-        return r.text
-
-
-# fix invalid syntax - use proper async def
 async def fetch_html(url: str) -> tuple[str, str]:
     async with httpx.AsyncClient(follow_redirects=True, timeout=25.0) as client:
         r = await client.get(
@@ -166,9 +151,7 @@ async def resolve(url: str = Query(..., min_length=8)) -> dict[str, Any]:
     final_url, page = await fetch_html(url)
     images = collect_images(page)
     play = collect_video(page)
-    caption = decode_entities(
-        meta(page, "og:description") or meta(page, "og:title") or ""
-    )
+    caption = decode_entities(meta(page, "og:description") or meta(page, "og:title") or "")
     username = "instagram" if platform == "instagram" else "threads"
 
     if platform == "instagram":
@@ -183,7 +166,6 @@ async def resolve(url: str = Query(..., min_length=8)) -> dict[str, Any]:
                     play = collect_video(emb)
             except Exception:
                 pass
-            # oembed handle
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
                     oe = await client.get(
