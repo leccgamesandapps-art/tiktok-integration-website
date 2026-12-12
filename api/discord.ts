@@ -37,7 +37,6 @@ function authorized(req: VercelRequest): boolean {
   const auth = String(req.headers.authorization || '').trim()
   const q = typeof req.query.secret === 'string' ? req.query.secret : ''
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  // Also allow the fixed register secret used in setup docs
   const fixed = 'keepclip-discord-reg-2026'
   return (
     (!!secret && (bearer === secret || q === secret)) ||
@@ -101,7 +100,16 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // 1) Guild commands (instant in your server)
+    // Clear GLOBAL commands first — duplicates appear when guild + global both register /keepclip
+    const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
+    const clearGlobal = await fetch(globalUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify([]),
+    })
+    const clearData = await clearGlobal.json().catch(() => null)
+
+    // Guild-only commands (instant, single set — no duplicates)
     const guildUrl = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
     const guildRes = await fetch(guildUrl, {
       method: 'PUT',
@@ -113,17 +121,6 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
       return res.status(guildRes.status).json({ ok: false, scope: 'guild', error: guildData })
     }
 
-    // 2) Global commands (can take up to ~1 hour to appear everywhere)
-    const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
-    const globalRes = await fetch(globalUrl, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(COMMANDS),
-    })
-    const globalData = await globalRes.json()
-
-    // permissions=0 + applications.commands + bot
-    // 2147483648 = applications.commands is NOT a permission bit; use scope query
     const inviteUrl =
       `https://discord.com/api/oauth2/authorize?client_id=${clientId}` +
       `&permissions=2048` +
@@ -133,20 +130,13 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
       ok: true,
       registered: {
         guild: Array.isArray(guildData) ? guildData.length : 1,
-        global: globalRes.ok ? (Array.isArray(globalData) ? globalData.length : 1) : 0,
+        globalCleared: clearGlobal.ok,
       },
-      scope: {
-        guild: `guild:${guildId}`,
-        global: globalRes.ok ? 'global' : { error: globalData },
-      },
+      scope: `guild:${guildId}`,
       commands: guildData,
+      globalClear: clearGlobal.ok ? 'cleared' : clearData,
       inviteUrl,
-      howToSeeCommands: [
-        '1. Open this inviteUrl and re-add the bot (must include applications.commands)',
-        '2. In your server chat, type /keepclip — do not only open Apps menu',
-        '3. Guild commands appear within seconds; global can take up to 1 hour',
-        '4. Discord Developer Portal → Interactions Endpoint URL must be https://keepclip.vercel.app/api/interactions',
-      ],
+      note: 'Commands are guild-only to avoid duplicate entries in Discord UI',
     })
   } catch (err) {
     console.error('discord register', err)
