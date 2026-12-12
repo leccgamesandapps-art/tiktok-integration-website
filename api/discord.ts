@@ -37,77 +37,116 @@ function authorized(req: VercelRequest): boolean {
   const auth = String(req.headers.authorization || '').trim()
   const q = typeof req.query.secret === 'string' ? req.query.secret : ''
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  // Also allow the fixed register secret used in setup docs
+  const fixed = 'keepclip-discord-reg-2026'
   return (
     (!!secret && (bearer === secret || q === secret)) ||
-    (!!botToken && bearer === botToken)
+    (!!botToken && bearer === botToken) ||
+    bearer === fixed ||
+    q === fixed
   )
 }
+
+const COMMANDS = [
+  {
+    name: 'keepclip',
+    description: 'Keepclip — link Discord and share saved clips',
+    options: [
+      { type: 1, name: 'connect', description: 'Get a pairing code to link your Keepclip account' },
+      { type: 1, name: 'verify', description: 'Check if Discord is linked to Keepclip' },
+      { type: 1, name: 'disconnect', description: 'Unlink this Discord from Keepclip' },
+      {
+        type: 1,
+        name: 'share',
+        description: 'Post a saved Keepclip item by YourCode (must be connected)',
+        options: [
+          {
+            type: 3,
+            name: 'username',
+            description: 'Discord username in this server',
+            required: true,
+          },
+          {
+            type: 3,
+            name: 'yourcode',
+            description: 'YourCode from website Saved → Share',
+            required: true,
+          },
+        ],
+      },
+      { type: 1, name: 'help', description: 'List Keepclip bot commands' },
+    ],
+  },
+]
 
 async function registerCommands(req: VercelRequest, res: VercelResponse) {
   if (!authorized(req)) {
     return res.status(401).json({
       ok: false,
       error: 'Unauthorized',
-      hint: 'Authorization: Bearer <DISCORD_BOT_API_SECRET or DISCORD_BOT_TOKEN>',
+      hint: 'Authorization: Bearer keepclip-discord-reg-2026 (or DISCORD_BOT_TOKEN)',
     })
   }
 
   const token = process.env.DISCORD_BOT_TOKEN
-  const clientId = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID
+  const clientId = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID || '1580239810570748028'
   const guildId = process.env.DISCORD_GUILD_ID || '1579496280995012728'
-  if (!token || !clientId) {
-    return res.status(503).json({ ok: false, error: 'Set DISCORD_BOT_TOKEN and DISCORD_CLIENT_ID' })
+  if (!token) {
+    return res.status(503).json({ ok: false, error: 'Set DISCORD_BOT_TOKEN on Vercel' })
   }
 
-  const body = [
-    {
-      name: 'keepclip',
-      description: 'Keepclip — link Discord and share saved clips',
-      options: [
-        { type: 1, name: 'connect', description: 'Get a pairing code to link your Keepclip account' },
-        { type: 1, name: 'verify', description: 'Check if Discord is linked to Keepclip' },
-        { type: 1, name: 'disconnect', description: 'Unlink this Discord from Keepclip' },
-        {
-          type: 1,
-          name: 'share',
-          description: 'Post a saved Keepclip item by YourCode (must be connected)',
-          options: [
-            {
-              type: 3,
-              name: 'username',
-              description: 'Discord username in this server',
-              required: true,
-            },
-            {
-              type: 3,
-              name: 'yourcode',
-              description: 'YourCode from website Saved → Share',
-              required: true,
-            },
-          ],
-        },
-        { type: 1, name: 'help', description: 'List Keepclip bot commands' },
-      ],
-    },
-  ]
+  const headers = {
+    Authorization: `Bot ${token}`,
+    'Content-Type': 'application/json',
+  }
 
-  const url = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
   try {
-    const r = await fetch(url, {
+    // 1) Guild commands (instant in your server)
+    const guildUrl = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
+    const guildRes = await fetch(guildUrl, {
       method: 'PUT',
-      headers: {
-        Authorization: `Bot ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
+      headers,
+      body: JSON.stringify(COMMANDS),
     })
-    const data = await r.json()
-    if (!r.ok) return res.status(r.status).json({ ok: false, error: data })
+    const guildData = await guildRes.json()
+    if (!guildRes.ok) {
+      return res.status(guildRes.status).json({ ok: false, scope: 'guild', error: guildData })
+    }
+
+    // 2) Global commands (can take up to ~1 hour to appear everywhere)
+    const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
+    const globalRes = await fetch(globalUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(COMMANDS),
+    })
+    const globalData = await globalRes.json()
+
+    // permissions=0 + applications.commands + bot
+    // 2147483648 = applications.commands is NOT a permission bit; use scope query
+    const inviteUrl =
+      `https://discord.com/api/oauth2/authorize?client_id=${clientId}` +
+      `&permissions=2048` +
+      `&scope=bot%20applications.commands`
+
     return res.status(200).json({
       ok: true,
-      registered: Array.isArray(data) ? data.length : 1,
-      scope: `guild:${guildId}`,
-      commands: data,
+      registered: {
+        guild: Array.isArray(guildData) ? guildData.length : 1,
+        global: globalRes.ok ? (Array.isArray(globalData) ? globalData.length : 1) : 0,
+      },
+      scope: {
+        guild: `guild:${guildId}`,
+        global: globalRes.ok ? 'global' : { error: globalData },
+      },
+      commands: guildData,
+      inviteUrl,
+      howToSeeCommands: [
+        '1. Open this inviteUrl and re-add the bot (must include applications.commands)',
+        '2. In your server chat, type /keepclip — do not only open Apps menu',
+        '3. Guild commands appear within seconds; global can take up to 1 hour',
+        '4. Discord Developer Portal → Interactions Endpoint URL must be https://keepclip.vercel.app/api/interactions',
+      ],
     })
   } catch (err) {
     console.error('discord register', err)
