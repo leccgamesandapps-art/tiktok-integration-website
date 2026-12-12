@@ -2,12 +2,11 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
  * Share API
- * POST ?action=create-public  { ownerId, videoId, caption, username, mediaType, images?, playUrl?, coverUrl?, permanentPlayUrl?, permanentCoverUrl? }
- *   → { shareCode, url }   // keepclip.vercel.app/share/{shareCode}
- * POST ?action=set-yourcode  { ownerId, videoId, yourCode, ...media snapshot }
- *   → { yourCode }         // Discord /keepclip share uses this (scoped to owner)
- * GET  ?action=public&code=
- * GET  ?action=lookup-yourcode&ownerId=&yourCode=
+ * YourCode is unique PER Keepclip account (ownerId).
+ * - Same user + same YourCode + different video → 409 conflict
+ * - Same user + same YourCode + same video → update OK
+ * - Different users can both use YourCode "abc24" → OK
+ * Discord resolves via linked account + YourCode (not global YourCode alone).
  */
 export const config = { maxDuration: 30 }
 
@@ -106,7 +105,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         token,
         addRandomSuffix: false,
       })
-      // index by owner+video for reuse
       await put(`share/by-video/${snap.ownerId}/${snap.videoId}.json`, JSON.stringify({ shareCode }), {
         access: 'public',
         contentType: 'application/json',
@@ -129,20 +127,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           error: 'ownerId, videoId, and yourCode (min 3 letters/numbers) required',
         })
       }
-      // Ensure a public share URL exists too (different code). Non-fatal if it fails.
+
+      const { list, put } = await import('@vercel/blob')
+
+      // Per-account uniqueness: same YourCode on a *different* save is blocked
+      const existingList = await list({
+        prefix: `share/yourcode/${snap.ownerId}/${yourCode}.json`,
+        token,
+      })
+      const existingBlob = existingList.blobs[0]
+      if (existingBlob?.url) {
+        try {
+          const prev = (await (await fetch(existingBlob.url)).json()) as {
+            videoId?: string
+            caption?: string
+          }
+          if (prev.videoId && prev.videoId !== snap.videoId) {
+            const label = (prev.caption || prev.videoId).slice(0, 60)
+            return res.status(409).json({
+              ok: false,
+              code: 'yourcode_in_use',
+              error: `YourCode “${yourCode}” is already used on another save on this account (“${label}”). Pick a different YourCode, or open that save to update it.`,
+              conflictVideoId: prev.videoId,
+              yourCode,
+            })
+          }
+          // same videoId → allow overwrite / update
+        } catch {
+          /* treat as free if unreadable */
+        }
+      }
+
       let shareCode = ''
       try {
-        const { list } = await import('@vercel/blob')
         const existing = await list({ prefix: `share/by-video/${snap.ownerId}/${snap.videoId}.json`, token })
         if (existing.blobs[0]?.url) {
           const j = await (await fetch(existing.blobs[0].url)).json()
           shareCode = j.shareCode || ''
         }
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
       if (!shareCode) {
         try {
           shareCode = randomCode(12)
-          const { put } = await import('@vercel/blob')
           await put(
             `share/public/${shareCode}.json`,
             JSON.stringify({
@@ -184,7 +212,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         shareUrl: shareCode ? `https://keepclip.vercel.app/share/${shareCode}` : '',
         createdAt: new Date().toISOString(),
       }
-      const { put } = await import('@vercel/blob')
       await put(`share/yourcode/${snap.ownerId}/${yourCode}.json`, JSON.stringify(payload), {
         access: 'public',
         contentType: 'application/json',
