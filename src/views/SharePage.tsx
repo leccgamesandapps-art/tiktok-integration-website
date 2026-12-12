@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Logo } from '../components/Brand'
 import { toast } from '../components/Toast'
-import { actions, useStore, type SavedVideo } from '../lib'
+import { actions, useStore } from '../lib'
+import type { TikTokVideo } from '../fixtures'
 
 type SharePayload = {
   shareCode: string
@@ -25,7 +26,6 @@ type SharePayload = {
 
 function shareCodeFromPath(): string {
   const parts = location.pathname.split('/').filter(Boolean)
-  // /share/CODE
   if (parts[0] === 'share' && parts[1]) return parts[1].toLowerCase()
   const q = new URLSearchParams(location.search).get('code')
   return (q || '').toLowerCase()
@@ -75,7 +75,7 @@ export function SharePage() {
 
   const saveToAccount = () => {
     if (!user) {
-      location.href = `/start#signin?next=${encodeURIComponent(location.pathname)}`
+      location.href = `/start#signin`
       return
     }
     if (!share?.videoId) {
@@ -87,27 +87,26 @@ export function SharePage() {
       location.href = '/dashboard#saved'
       return
     }
-    const item: SavedVideo = {
+    const item: TikTokVideo = {
       videoId: share.videoId,
       caption: share.caption || 'Shared on Keepclip',
       username: share.username || 'user',
       authorName: share.authorName || share.username || 'user',
-      mediaType: isLib ? 'library' : 'video',
-      platform: (share.platform as SavedVideo['platform']) || 'tiktok',
-      images: images.length ? images : undefined,
+      publishedAt: new Date().toISOString(),
+      views: 0,
+      duration: play && !images.length ? 1 : 0,
+      link: share.link || location.href,
+      coverUrl: cover || '',
       playUrl: play,
-      coverUrl: cover,
+      downloadUrl: play,
+      hue: 280,
+      images: images.length ? images : undefined,
+      mediaType: isLib ? 'library' : 'video',
+      platform: (share.platform as TikTokVideo['platform']) || undefined,
       permanentPlayUrl: share.permanentPlayUrl || play,
       permanentCoverUrl: share.permanentCoverUrl || cover,
-      link: share.link || location.href,
-      sizeMB: 0,
-      savedAt: new Date().toISOString(),
-      publishedAt: new Date().toISOString(),
-      duration: play && !images.length ? 1 : 0,
-      hue: 280,
-      views: 0,
     }
-    actions.saveVideo(item)
+    actions.save(item)
     toast('Saved to your library')
     location.href = '/dashboard#saved'
   }
