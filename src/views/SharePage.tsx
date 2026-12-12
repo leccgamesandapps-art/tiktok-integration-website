@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Logo } from '../components/Brand'
+import { Modal } from '../components/Modal'
 import { toast } from '../components/Toast'
 import { actions, useStore } from '../lib'
 import type { TikTokVideo } from '../fixtures'
@@ -24,24 +25,35 @@ type SharePayload = {
   ownerDiscordUsername?: string
 }
 
-function shareCodeFromPath(): string {
+/** Resolve share code from path, query, or hash — no account needed to view. */
+function resolveShareCode(): string {
   const parts = location.pathname.split('/').filter(Boolean)
-  if (parts[0] === 'share' && parts[1]) return parts[1].toLowerCase()
+  // /share/CODE or /s/CODE
+  if ((parts[0] === 'share' || parts[0] === 's') && parts[1] && parts[1] !== 'code') {
+    return parts[1].toLowerCase().replace(/[^a-z0-9]/g, '')
+  }
   const q = new URLSearchParams(location.search).get('code')
-  return (q || '').toLowerCase()
+  if (q) return q.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // /share#CODE or /share/code#CODE
+  const hash = location.hash.replace(/^#/, '').trim()
+  if (hash && !hash.includes('=')) return hash.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const hashCode = new URLSearchParams(hash).get('sharecode') || new URLSearchParams(hash).get('code')
+  if (hashCode) return hashCode.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return ''
 }
 
 export function SharePage() {
   const { user, saved } = useStore()
-  const code = useMemo(() => shareCodeFromPath(), [])
+  const code = useMemo(() => resolveShareCode(), [])
   const [share, setShare] = useState<SharePayload | null>(null)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
   const [idx, setIdx] = useState(0)
+  const [authOpen, setAuthOpen] = useState(false)
 
   useEffect(() => {
     if (!code) {
-      setErr('Missing share code')
+      setErr('Missing share code in the link')
       setLoading(false)
       return
     }
@@ -71,11 +83,16 @@ export function SharePage() {
   const cover = share?.permanentCoverUrl || share?.coverUrl || images[0]
   const play = share?.permanentPlayUrl || share?.playUrl
   const isLib = share?.mediaType === 'library' || images.length > 0
-  const alreadySaved = !!(share?.videoId && saved.some((s) => s.videoId === share.videoId))
+  const alreadySaved = !!(user && share?.videoId && saved.some((s) => s.videoId === share.videoId))
+
+  const publicLink =
+    typeof location !== 'undefined'
+      ? `${location.origin}/share.html?code=${encodeURIComponent(code || share?.shareCode || '')}`
+      : ''
 
   const saveToAccount = () => {
     if (!user) {
-      location.href = `/start#signin`
+      setAuthOpen(true)
       return
     }
     if (!share?.videoId) {
@@ -95,7 +112,7 @@ export function SharePage() {
       publishedAt: new Date().toISOString(),
       views: 0,
       duration: play && !images.length ? 1 : 0,
-      link: share.link || location.href,
+      link: share.link || publicLink,
       coverUrl: cover || '',
       playUrl: play,
       downloadUrl: play,
@@ -112,7 +129,7 @@ export function SharePage() {
   }
 
   const copyLink = () => {
-    void navigator.clipboard.writeText(location.href)
+    void navigator.clipboard.writeText(publicLink || location.href)
     toast('Share link copied')
   }
 
@@ -121,9 +138,10 @@ export function SharePage() {
       <div className="grain" aria-hidden />
       <Logo href="/" />
       <p className="kicker" style={{ marginTop: 28 }}>
-        Shared
+        Public share
       </p>
       <h1 className="view-title">View share</h1>
+      <p className="muted fine">No account needed to view. Sign in only to save to your library.</p>
 
       {loading && <p className="muted">Loading…</p>}
       {err && !loading && (
@@ -203,13 +221,13 @@ export function SharePage() {
                   <strong>@{share.ownerDiscordUsername}</strong>
                 </p>
               )}
-              <p className="fine mono dim">share / {share.shareCode}</p>
+              <p className="fine mono dim">sharecode · {share.shareCode}</p>
             </div>
           </div>
 
           <div className="actions" style={{ marginTop: 16, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-ink" onClick={saveToAccount}>
-              {alreadySaved ? 'Open in Saved' : user ? 'Save to #saved' : 'Sign in to save'}
+              {alreadySaved ? 'Open in Saved' : 'Save to #saved'}
             </button>
             <button type="button" className="btn btn-ghost" onClick={copyLink}>
               Share link
@@ -223,9 +241,27 @@ export function SharePage() {
         </>
       )}
 
-      <a className="back" href="/dashboard#saved" style={{ marginTop: 28 }}>
-        ← Keepclip
+      <a className="back" href="/" style={{ marginTop: 28 }}>
+        ← Keepclip home
       </a>
+
+      <Modal open={authOpen} onClose={() => setAuthOpen(false)} title="Sign in to save">
+        <p className="muted">
+          Viewing is free for everyone. To put this in your <strong>#saved</strong> library, log in or create a Keepclip
+          account.
+        </p>
+        <div className="actions" style={{ marginTop: 16, flexDirection: 'column', gap: 10 }}>
+          <a className="btn btn-ink btn-block" href="/start.html#signin">
+            Log in
+          </a>
+          <a className="btn btn-ghost btn-block" href="/start.html#signup">
+            Register
+          </a>
+          <button type="button" className="btn btn-sm btn-ghost btn-block" onClick={() => setAuthOpen(false)}>
+            Keep viewing without account
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }
