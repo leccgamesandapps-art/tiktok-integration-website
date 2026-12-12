@@ -57,19 +57,19 @@ const COMMANDS = [
       {
         type: 1,
         name: 'share',
-        description: 'Post a saved Keepclip item by YourCode (must be connected)',
+        description: 'Post a saved Keepclip item by YourCode (username optional = everyone)',
         options: [
-          {
-            type: 3,
-            name: 'username',
-            description: 'Discord username in this server',
-            required: true,
-          },
           {
             type: 3,
             name: 'yourcode',
             description: 'YourCode from website Saved → Share',
             required: true,
+          },
+          {
+            type: 3,
+            name: 'username',
+            description: 'Optional — Discord username; omit = post for everyone',
+            required: false,
           },
         ],
       },
@@ -100,7 +100,6 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // Clear GLOBAL commands first — duplicates appear when guild + global both register /keepclip
     const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
     const clearGlobal = await fetch(globalUrl, {
       method: 'PUT',
@@ -109,7 +108,6 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
     })
     const clearData = await clearGlobal.json().catch(() => null)
 
-    // Guild-only commands (instant, single set — no duplicates)
     const guildUrl = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
     const guildRes = await fetch(guildUrl, {
       method: 'PUT',
