@@ -30,6 +30,16 @@ type Interaction = {
   guild_id?: string
 }
 
+type DiscordEmbed = {
+  title?: string
+  description?: string
+  url?: string
+  color?: number
+  footer?: { text: string }
+  thumbnail?: { url: string }
+  image?: { url: string }
+}
+
 function readRawBody(req: VercelRequest): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -66,10 +76,6 @@ function actor(interaction: Interaction) {
 
 function ephemeral(content: string) {
   return { type: 4, data: { flags: 64, content } }
-}
-
-function publicReply(content: string) {
-  return { type: 4, data: { content } }
 }
 
 function blobToken() {
@@ -355,19 +361,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const caption = (item.caption || 'Saved on Keepclip').slice(0, 180)
       const who = targetName ? `for **${targetName}** ` : ''
       const thumb = item.coverUrl || item.permanentPlayUrl || item.playUrl || (item.images && item.images[0]) || ''
-      const embed = {
+
+      const embed: DiscordEmbed = {
         title: `Keepclip ${kind}`,
         description: `${who}${caption}`,
         url: shareUrl,
         color: 0xe0502a,
         footer: { text: `YourCode: ${item.yourCode}` },
       }
-      if (thumb && thumb.startsWith('http')) {
+      if (thumb && /^https?:\/\//i.test(thumb)) {
         embed.thumbnail = { url: thumb }
-        if (thumb.match(/\.(jpg|jpeg|png|webp|gif)/i) || thumb.includes('blob') || thumb.includes('vercel')) {
+        if (/\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(thumb) || /blob|vercel/i.test(thumb)) {
           embed.image = { url: thumb }
         }
       }
+
       return res.status(200).json({
         type: 4,
         data: {
