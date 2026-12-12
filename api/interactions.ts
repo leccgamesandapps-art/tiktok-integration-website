@@ -242,12 +242,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'bad json' })
   }
 
-  // Discord PING
   if (interaction.type === 1) {
     return res.status(200).json({ type: 1 })
   }
 
-  // APPLICATION_COMMAND
   if (interaction.type === 2) {
     const root = String(interaction.data?.name || '').toLowerCase()
     const sub =
@@ -331,11 +329,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (command === 'share') {
-      const targetName = (opts.username || opts.user || '').trim()
+      // username is optional — omit or "all" = post for everyone in the channel
+      let targetName = (opts.username || opts.user || '').trim()
+      if (/^(all|everyone|@everyone|\*)$/i.test(targetName)) targetName = ''
       const yourCode = (opts.yourcode || opts.code || '').trim()
       if (!yourCode) {
         return res.status(200).json(
-          ephemeral('Usage: `/keepclip share username:<discord name> yourcode:<code>`'),
+          ephemeral(
+            'Usage:\n' +
+              '`/keepclip share yourcode:<code>` — post for **everyone**\n' +
+              '`/keepclip share username:<name> yourcode:<code>` — mention a user',
+          ),
         )
       }
       const st = await linkStatus(user.id)
@@ -359,12 +363,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const shareUrl = item.shareUrl || (item.shareCode ? `${SITE}/share/${item.shareCode}` : SITE)
       const kind = item.mediaType === 'library' || (item.images && item.images.length) ? 'Library' : 'Video'
       const caption = (item.caption || 'Saved on Keepclip').slice(0, 180)
-      const who = targetName ? `for **${targetName}** ` : ''
+      const who = targetName ? `for **${targetName}** ` : 'for **everyone** '
       const thumb = item.coverUrl || item.permanentPlayUrl || item.playUrl || (item.images && item.images[0]) || ''
 
       const embed: DiscordEmbed = {
         title: `Keepclip ${kind}`,
-        description: `${who}${caption}`,
+        description: `${who}· ${caption}`,
         url: shareUrl,
         color: 0xe0502a,
         footer: { text: `YourCode: ${item.yourCode}` },
@@ -392,7 +396,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             '`/keepclip connect` — pair Discord ↔ Keepclip account\n' +
             '`/keepclip verify` — check link\n' +
             '`/keepclip disconnect` — unlink account\n' +
-            '`/keepclip share username:<name> yourcode:<code>` — post a saved item\n' +
+            '`/keepclip share yourcode:<code>` — post for **everyone**\n' +
+            '`/keepclip share username:<name> yourcode:<code>` — optional target user\n' +
             `Share URL (different code): ${SITE}/share/<sharecode>`,
         ),
       )
