@@ -9,6 +9,13 @@
     "api/social/resolve.ts": { "maxDuration": 60 },
     "api/cloud/put.ts": { "maxDuration": 60 }
   },
+  "redirects": [
+    {
+      "source": "/share/:code",
+      "destination": "/share.html?code=:code",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     { "source": "/start", "destination": "/start.html" },
     { "source": "/start/", "destination": "/start.html" },
@@ -20,7 +27,6 @@
     { "source": "/discord/", "destination": "/discord.html" },
     { "source": "/docs", "destination": "/docs.html" },
     { "source": "/docs/", "destination": "/docs.html" },
-    { "source": "/share/:code", "destination": "/share.html?code=:code" },
     { "source": "/share", "destination": "/share.html" },
     { "source": "/safety", "destination": "/safety/index.html" },
     { "source": "/safety/", "destination": "/safety/index.html" },
