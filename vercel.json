@@ -20,8 +20,8 @@
     { "source": "/discord/", "destination": "/discord.html" },
     { "source": "/docs", "destination": "/docs.html" },
     { "source": "/docs/", "destination": "/docs.html" },
+    { "source": "/share/:code", "destination": "/share.html?code=:code" },
     { "source": "/share", "destination": "/share.html" },
-    { "source": "/share/:code", "destination": "/share.html" },
     { "source": "/safety", "destination": "/safety/index.html" },
     { "source": "/safety/", "destination": "/safety/index.html" },
     { "source": "/index", "destination": "/index.html" }
