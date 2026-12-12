@@ -1,12 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Share API
- * YourCode is unique PER Keepclip account (ownerId).
- * - Same user + same YourCode + different video → 409 conflict
- * - Same user + same YourCode + same video → update OK
- * - Different users can both use YourCode "abc24" → OK
- * Discord resolves via linked account + YourCode (not global YourCode alone).
+ * Share API — permanent YourCode per account + public share links.
  */
 export const config = { maxDuration: 30 }
 
@@ -45,6 +40,8 @@ type MediaSnap = {
   permanentPlayUrl?: string
   permanentCoverUrl?: string
   link?: string
+  ownerDisplayName?: string
+  ownerDiscordUsername?: string
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -58,7 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!token) return res.status(503).json({ ok: false, error: 'Blob not configured' })
 
   try {
-    if (action === 'public' || (req.method === 'GET' && req.query.code)) {
+    if (action === 'public' || (req.method === 'GET' && req.query.code && !action)) {
       const code = String(req.query.code || '').trim().toLowerCase()
       if (!code) return res.status(400).json({ ok: false, error: 'code required' })
       const { list } = await import('@vercel/blob')
@@ -83,8 +80,101 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ ok: true, item: data })
     }
 
+    // Permanent status for one saved item on an account
+    if (action === 'by-video') {
+      const ownerId = String(req.query.ownerId || '').trim()
+      const videoId = String(req.query.videoId || '').trim()
+      if (!ownerId || !videoId) {
+        return res.status(400).json({ ok: false, error: 'ownerId and videoId required' })
+      }
+      const { list } = await import('@vercel/blob')
+      let shareCode = ''
+      let shareUrl = ''
+      try {
+        const byVid = await list({ prefix: `share/by-video/${ownerId}/${videoId}.json`, token })
+        if (byVid.blobs[0]?.url) {
+          const j = await (await fetch(byVid.blobs[0].url)).json()
+          shareCode = j.shareCode || ''
+          if (shareCode) shareUrl = `https://keepclip.vercel.app/share/${shareCode}`
+        }
+      } catch {
+        /* ignore */
+      }
+      // Find yourcode pointing at this video
+      let yourCode = ''
+      let permanent = false
+      try {
+        const ycList = await list({ prefix: `share/yourcode/${ownerId}/`, token })
+        for (const b of ycList.blobs) {
+          if (!b.url || !b.pathname.endsWith('.json')) continue
+          try {
+            const item = await (await fetch(b.url)).json()
+            if (item.videoId === videoId && item.yourCode) {
+              yourCode = item.yourCode
+              permanent = true
+              if (item.shareCode) {
+                shareCode = item.shareCode
+                shareUrl = item.shareUrl || `https://keepclip.vercel.app/share/${item.shareCode}`
+              }
+              break
+            }
+          } catch {
+            /* continue */
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      return res.status(200).json({ ok: true, permanent, yourCode, shareCode, shareUrl })
+    }
+
     if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST required' })
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}
+
+    if (action === 'remove-yourcode') {
+      const ownerId = String(body.ownerId || '').trim()
+      const videoId = String(body.videoId || '').trim()
+      const yourCode = normalizeYourCode(body.yourCode || '')
+      if (!ownerId || !yourCode) {
+        return res.status(400).json({ ok: false, error: 'ownerId and yourCode required' })
+      }
+      const { list, del, put } = await import('@vercel/blob')
+      const listed = await list({ prefix: `share/yourcode/${ownerId}/${yourCode}.json`, token })
+      const blob = listed.blobs[0]
+      let shareCode = ''
+      if (blob?.url) {
+        try {
+          const item = await (await fetch(blob.url)).json()
+          shareCode = item.shareCode || ''
+          if (item.videoId && videoId && item.videoId !== videoId) {
+            return res.status(403).json({ ok: false, error: 'YourCode does not belong to this save' })
+          }
+        } catch {
+          /* continue delete */
+        }
+        await del(blob.url, { token })
+      }
+      // clear by-video index optionally keep public link; user asked remove YourCode + Share Link
+      if (videoId) {
+        try {
+          const byVid = await list({ prefix: `share/by-video/${ownerId}/${videoId}.json`, token })
+          if (byVid.blobs[0]?.url) await del(byVid.blobs[0].url, { token })
+        } catch {
+          /* ignore */
+        }
+      }
+      if (shareCode) {
+        try {
+          const pub = await list({ prefix: `share/public/${shareCode}.json`, token })
+          if (pub.blobs[0]?.url) await del(pub.blobs[0].url, { token })
+        } catch {
+          /* ignore */
+        }
+      }
+      // touch put unused to satisfy lint if del-only path
+      void put
+      return res.status(200).json({ ok: true, removed: true, yourCode })
+    }
 
     if (action === 'create-public') {
       const snap = body as MediaSnap
@@ -130,7 +220,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const { list, put } = await import('@vercel/blob')
 
-      // Per-account uniqueness: same YourCode on a *different* save is blocked
       const existingList = await list({
         prefix: `share/yourcode/${snap.ownerId}/${yourCode}.json`,
         token,
@@ -147,14 +236,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(409).json({
               ok: false,
               code: 'yourcode_in_use',
-              error: `YourCode “${yourCode}” is already used on another save on this account (“${label}”). Pick a different YourCode, or open that save to update it.`,
+              error: `YourCode “${yourCode}” is already used on another save on this account (“${label}”). Pick a different YourCode.`,
               conflictVideoId: prev.videoId,
               yourCode,
             })
           }
-          // same videoId → allow overwrite / update
         } catch {
-          /* treat as free if unreadable */
+          /* free */
+        }
+      }
+
+      // optional Discord username from link record
+      let ownerDiscordUsername = snap.ownerDiscordUsername || ''
+      if (!ownerDiscordUsername) {
+        try {
+          const dlist = await list({ prefix: `discord/keepclip/${snap.ownerId}.json`, token })
+          if (dlist.blobs[0]?.url) {
+            const d = await (await fetch(dlist.blobs[0].url)).json()
+            ownerDiscordUsername = d.discordUsername || ''
+          }
+        } catch {
+          /* ignore */
         }
       }
 
@@ -168,34 +270,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       } catch {
         /* ignore */
       }
-      if (!shareCode) {
-        try {
-          shareCode = randomCode(12)
-          await put(
-            `share/public/${shareCode}.json`,
-            JSON.stringify({
-              shareCode,
-              ...snap,
-              createdAt: new Date().toISOString(),
-              kind: 'public',
-            }),
-            { access: 'public', contentType: 'application/json', token, addRandomSuffix: false },
-          )
-          await put(`share/by-video/${snap.ownerId}/${snap.videoId}.json`, JSON.stringify({ shareCode }), {
-            access: 'public',
-            contentType: 'application/json',
-            token,
-            addRandomSuffix: false,
-          })
-        } catch (e) {
-          console.warn('public share create failed, continuing with YourCode only', e)
-          shareCode = ''
-        }
-      }
 
-      const payload = {
-        yourCode,
-        shareCode,
+      const ownerDisplayName = snap.ownerDisplayName || snap.authorName || snap.username || ''
+      const publicPayload = {
+        shareCode: shareCode || randomCode(12),
         ownerId: snap.ownerId,
         videoId: snap.videoId,
         caption: snap.caption || '',
@@ -209,8 +287,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         permanentPlayUrl: snap.permanentPlayUrl,
         permanentCoverUrl: snap.permanentCoverUrl,
         link: snap.link || '',
-        shareUrl: shareCode ? `https://keepclip.vercel.app/share/${shareCode}` : '',
+        yourCode,
+        ownerDisplayName,
+        ownerDiscordUsername,
         createdAt: new Date().toISOString(),
+        kind: 'public' as const,
+        permanent: true,
+      }
+      shareCode = publicPayload.shareCode
+
+      await put(`share/public/${shareCode}.json`, JSON.stringify(publicPayload), {
+        access: 'public',
+        contentType: 'application/json',
+        token,
+        addRandomSuffix: false,
+      })
+      await put(`share/by-video/${snap.ownerId}/${snap.videoId}.json`, JSON.stringify({ shareCode, yourCode }), {
+        access: 'public',
+        contentType: 'application/json',
+        token,
+        addRandomSuffix: false,
+      })
+
+      const payload = {
+        ...publicPayload,
+        shareUrl: `https://keepclip.vercel.app/share/${shareCode}`,
       }
       await put(`share/yourcode/${snap.ownerId}/${yourCode}.json`, JSON.stringify(payload), {
         access: 'public',
@@ -220,13 +321,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
       return res.status(200).json({
         ok: true,
+        permanent: true,
         yourCode,
         shareCode,
         shareUrl: payload.shareUrl,
       })
     }
 
-    return res.status(400).json({ ok: false, error: 'action=create-public|set-yourcode|public|lookup-yourcode' })
+    return res.status(400).json({
+      ok: false,
+      error: 'action=create-public|set-yourcode|remove-yourcode|public|lookup-yourcode|by-video',
+    })
   } catch (err) {
     console.error('share api', err)
     const msg = err instanceof Error ? err.message : String(err)
