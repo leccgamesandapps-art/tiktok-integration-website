@@ -58,12 +58,14 @@ export function SettingsView() {
     linked: boolean
     discordUsername?: string | null
     discordUserId?: string | null
+    linkedAt?: string | null
   } | null>(null)
 
   useEffect(() => {
     if (!user) return
     let cancelled = false
-    fetch(`/api/discord/status?keepclipUserId=${encodeURIComponent(user.id)}`)
+    // Must match DiscordPage: /api/discord?action=status (NOT /api/discord/status)
+    fetch(`/api/discord?action=status&keepclipUserId=${encodeURIComponent(user.id)}`)
       .then((r) => r.json())
       .then((j) => {
         if (!cancelled && j?.ok) {
@@ -71,6 +73,7 @@ export function SettingsView() {
             linked: !!j.linked,
             discordUsername: j.discordUsername,
             discordUserId: j.discordUserId,
+            linkedAt: j.linkedAt,
           })
         }
       })
@@ -173,7 +176,7 @@ export function SettingsView() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>Discord</h2>
           <span className={`badge ${discord?.linked ? '' : 'badge-warn'}`}>
-            {discord?.linked ? 'Connected' : 'Not connected'}
+            {discord === null ? '…' : discord.linked ? 'Connected' : 'Not connected'}
           </span>
         </div>
         <p className="muted" style={{ marginTop: 8 }}>
@@ -185,6 +188,9 @@ export function SettingsView() {
             <Fact label="Discord">
               {discord.discordUsername ? `@${discord.discordUsername}` : discord.discordUserId || 'Linked'}
             </Fact>
+            {discord.linkedAt && (
+              <Fact label="Linked since">{new Date(discord.linkedAt).toLocaleString()}</Fact>
+            )}
             <div className="actions" style={{ marginTop: 8 }}>
               <a className="btn btn-sm btn-ghost" href="/discord#connect">
                 Manage link
