@@ -6,23 +6,43 @@ const UA =
 function decodeHtml(s: string): string {
   if (!s) return ''
   let o = s
-  for (let i = 0; i < 3; i++) {
-    o = o.replace(/\\u0026/gi, '&').replace(/\\u003d/gi, '=').replace(/\\u0025/gi, '%')
-    o = o.replace(/\\\//g, '/').replace(/\\"/g, '"')
+  for (let i = 0; i < 4; i++) {
+    const n = o
+      .replace(/\\u0026/gi, '&')
+      .replace(/\\u003d/gi, '=')
+      .replace(/\\u0025/gi, '%')
+      .replace(/\\\//g, '/')
+      .replace(/\\"/g, '"')
+    if (n === o) break
+    o = n
   }
   o = o.split('&' + 'amp;').join('&').split('&' + 'quot;').join('"')
   o = o.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => {
-    try { return String.fromCodePoint(parseInt(h, 16)) } catch { return '' }
+    try {
+      return String.fromCodePoint(parseInt(h, 16))
+    } catch {
+      return ''
+    }
   })
   o = o.replace(/&#(\d+);/g, (_, n) => {
-    try { return String.fromCodePoint(parseInt(n, 10)) } catch { return '' }
+    try {
+      return String.fromCodePoint(parseInt(n, 10))
+    } catch {
+      return ''
+    }
   })
   return o
 }
 
 function meta(html: string, prop: string): string | null {
-  const a = new RegExp('<meta[^>]+property=["\']' + prop + '["\'][^>]+content=["\']([^"\']+)["\']', 'i')
-  const b = new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']' + prop + '["\']', 'i')
+  const a = new RegExp(
+    '<meta[^>]+property=["\']' + prop + '["\'][^>]+content=["\']([^"\']+)["\']',
+    'i',
+  )
+  const b = new RegExp(
+    '<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']' + prop + '["\']',
+    'i',
+  )
   const m = html.match(a) || html.match(b)
   return m ? decodeHtml(m[1]) : null
 }
@@ -117,9 +137,11 @@ function collectImages(html: string): string[] {
   const seen = new Set<string>()
   const push = (raw?: string | null) => {
     if (!raw) return
-    const u = decodeHtml(raw).split('&' + 'amp;').join('&')
+    let u = decodeHtml(raw).split('&' + 'amp;').join('&')
+    u = u.replace(/\\\//g, '/')
     if (!/^https?:\/\//i.test(u)) return
-    if (/s150x150|profile_pic|rsrc\.php|s240x240/i.test(u)) return
+    if (/s150x150|s240x240|s320x320|profile_pic|rsrc\.php|\/t51\.2885-|\/t51\.82787-19\//i.test(u))
+      return
     if (!/cdninstagram|scontent|fbcdn/i.test(u)) return
     if (/\.mp4(\?|$)/i.test(u)) return
     const k = u.split('?')[0]
@@ -127,23 +149,33 @@ function collectImages(html: string): string[] {
     seen.add(k)
     out.push(u)
   }
+
   for (const m of html.matchAll(/"display_url"\s*:\s*"(https:[^"\\]+(?:\\u0026[^"\\]*)*)"/g)) {
     push(m[1])
   }
   for (const m of html.matchAll(/display_url\\*":\\*"(https:[^"\\]+)"/g)) {
     push(m[1])
   }
+  for (const m of html.matchAll(/"image_versions2"[^]*?"url"\s*:\s*"(https:[^"\\]+)"/g)) {
+    push(m[1])
+  }
+  const flat = html.replace(/\\\//g, '/').replace(/\\u0026/gi, '&')
+  for (const m of flat.matchAll(/https:\/\/scontent[^"'\s\\]+\.(?:jpg|jpeg|webp|png)[^"'\s\\]*/gi)) {
+    push(m[0])
+  }
   push(meta(html, 'og:image'))
   return out.slice(0, 20)
 }
 
 async function fetchEmbed(shortcode: string, isReel: boolean) {
-  const kind = isReel ? 'reel' : 'p'
-  const paths = [
-    `https://www.instagram.com/${kind}/${shortcode}/embed/captioned/`,
-    `https://www.instagram.com/${kind}/${shortcode}/embed/`,
-    `https://www.instagram.com/${kind}/${shortcode}/`,
-  ]
+  const kinds = isReel ? ['reel', 'p'] : ['p', 'reel']
+  const paths: string[] = []
+  for (const kind of kinds) {
+    paths.push(
+      `https://www.instagram.com/${kind}/${shortcode}/embed/captioned/`,
+      `https://www.instagram.com/${kind}/${shortcode}/embed/`,
+    )
+  }
   let best = { html: '', playUrl: null as string | null, images: [] as string[] }
   for (const path of paths) {
     try {
@@ -155,11 +187,14 @@ async function fetchEmbed(shortcode: string, isReel: boolean) {
         },
         redirect: 'follow',
       })
+      if (!res.ok) continue
       const html = await res.text()
+      if (html.length < 500) continue
       const playUrl = collectVideo(html)
       const images = collectImages(html)
       if (playUrl && !best.playUrl) best = { html, playUrl, images: images.length ? images : best.images }
-      else if (images.length > best.images.length) best = { html, playUrl: best.playUrl || playUrl, images }
+      else if (images.length > best.images.length)
+        best = { html, playUrl: best.playUrl || playUrl, images }
       else if (!best.html) best = { html, playUrl, images }
       if (best.playUrl && best.images.length) break
     } catch {
@@ -210,10 +245,11 @@ async function extractInstagram(urlParam: string) {
   }
 
   const { playUrl, images: imgs } = await fetchEmbed(shortcode, isReel)
-  let images = imgs
+  let images = imgs.filter((u) => u && u !== thumb)
+  if (thumb && !images.length) images = [thumb]
   if (!thumb && images[0]) thumb = images[0]
 
-  if (!images.length && !playUrl) {
+  if (!images.length && !playUrl && !thumb) {
     return {
       ok: false as const,
       error:
@@ -224,11 +260,12 @@ async function extractInstagram(urlParam: string) {
 
   const pureVideo = !!playUrl && (isReel || images.length === 0)
   const mediaType = pureVideo ? ('video' as const) : ('library' as const)
+  const cover = images[0] || thumb
 
   return {
     ok: true as const,
     extraction_status: 'ok' as const,
-    media_count: pureVideo ? 1 : Math.max(images.length, playUrl ? 1 : 0, 1),
+    media_count: pureVideo ? 1 : Math.max(images.length || (thumb ? 1 : 0), playUrl ? 1 : 0, 1),
     video: {
       videoId: shortcode,
       link,
@@ -236,14 +273,14 @@ async function extractInstagram(urlParam: string) {
       username,
       authorName: author || username,
       publishedAt: new Date().toISOString(),
-      duration: pureVideo ? 1 : 0,
+      duration: pureVideo || playUrl ? 1 : 0,
       hue: 280,
       views: 0,
       mediaType,
       platform: 'instagram' as const,
-      images: pureVideo ? [] : images,
+      images: pureVideo ? [] : images.length ? images : thumb ? [thumb] : [],
       playUrl: playUrl || undefined,
-      coverUrl: images[0] || thumb,
+      coverUrl: cover || thumb,
       downloadUrl: playUrl || undefined,
       source: 'scrape',
     },
@@ -270,7 +307,7 @@ async function extractThreads(urlParam: string) {
   const playUrl = collectVideo(html) || undefined
   const thumb = meta(html, 'og:image') || undefined
   const caption = decodeHtml(meta(html, 'og:description') || meta(html, 'og:title') || 'Threads post')
-  if (!images.length && !playUrl) {
+  if (!images.length && !playUrl && !thumb) {
     return {
       ok: false as const,
       error: 'Media unavailable on Threads (private or blocked).',
@@ -279,10 +316,11 @@ async function extractThreads(urlParam: string) {
   }
   const id = url.pathname.split('/').filter(Boolean).pop() || 'threads'
   const pureVideo = !!playUrl && images.length === 0
+  const cover = images[0] || thumb
   return {
     ok: true as const,
     extraction_status: 'ok' as const,
-    media_count: pureVideo ? 1 : images.length || 1,
+    media_count: pureVideo ? 1 : Math.max(images.length || (thumb ? 1 : 0), 1),
     video: {
       videoId: id,
       link: url.toString().split('?')[0],
@@ -290,15 +328,15 @@ async function extractThreads(urlParam: string) {
       username: 'threads',
       authorName: 'threads',
       publishedAt: new Date().toISOString(),
-      duration: pureVideo ? 1 : 0,
+      duration: pureVideo || playUrl ? 1 : 0,
       hue: 260,
       views: 0,
       mediaType: pureVideo ? ('video' as const) : ('library' as const),
       platform: 'threads' as const,
-      images: pureVideo ? [] : images,
+      images: pureVideo ? [] : images.length ? images : thumb ? [thumb] : [],
       playUrl: playUrl || undefined,
-      coverUrl: images[0] || thumb,
-      downloadUrl: pureVideo ? playUrl : undefined,
+      coverUrl: cover,
+      downloadUrl: playUrl || undefined,
       source: 'scrape',
     },
   }
