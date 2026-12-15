@@ -13,9 +13,35 @@ type PosterProps = {
   permanentCoverUrl?: string
   images?: string[]
   mediaType?: string
+  platform?: string
 }
 
-/** Real media poster: video player when playable, else cover/image, else gradient. */
+function playableSrc(src?: string, platform?: string): string | undefined {
+  if (!src || !/^https?:\/\//i.test(src) || src.startsWith('blob:')) return undefined
+  if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) {
+    return src
+  }
+  if (
+    platform === 'instagram' ||
+    platform === 'threads' ||
+    /cdninstagram|scontent|fbcdn|threads/i.test(src)
+  ) {
+    return `/api/tiktok/download?src=${encodeURIComponent(src)}&name=keepclip.mp4&inline=1`
+  }
+  return src
+}
+
+function thumbSrc(src?: string): string | undefined {
+  if (!src || !/^https?:\/\//i.test(src) || src.startsWith('blob:')) return undefined
+  if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) {
+    return src
+  }
+  if (/cdninstagram|scontent|fbcdn|threads/i.test(src)) {
+    return `/api/tiktok/download?src=${encodeURIComponent(src)}&name=cover.jpg&inline=1`
+  }
+  return src
+}
+
 export function Poster({
   caption = '',
   username = '',
@@ -28,20 +54,26 @@ export function Poster({
   coverUrl,
   permanentCoverUrl,
   images,
+  platform,
 }: PosterProps) {
-  const videoSrc =
+  const rawVideo =
     (permanentPlayUrl && /^https?:\/\//i.test(permanentPlayUrl) ? permanentPlayUrl : undefined) ||
     (playUrl && /^https?:\/\//i.test(playUrl) && !playUrl.startsWith('blob:') ? playUrl : undefined)
 
-  const thumb =
+  const videoSrc = playableSrc(rawVideo, platform)
+
+  const rawThumb =
     (permanentCoverUrl && /^https?:\/\//i.test(permanentCoverUrl) ? permanentCoverUrl : undefined) ||
     (coverUrl && /^https?:\/\//i.test(coverUrl) && !coverUrl.startsWith('blob:') ? coverUrl : undefined) ||
     (images && images.find((u) => u && /^https?:\/\//i.test(u)))
+
+  const thumb = thumbSrc(rawThumb) || rawThumb
 
   if (videoSrc && !compact) {
     return (
       <div className={`poster poster-media ${compact ? 'poster-compact' : ''}`}>
         <video
+          key={videoSrc}
           src={videoSrc}
           controls
           playsInline
