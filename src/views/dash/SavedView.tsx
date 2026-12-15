@@ -25,6 +25,15 @@ type GallerySlide =
   | { kind: 'image'; src: string; index: number }
   | { kind: 'video'; src: string }
 
+function mediaProxy(src?: string, name = 'media.bin'): string | undefined {
+  if (!src || !/^https?:\/\//i.test(src) || src.startsWith('blob:')) return undefined
+  if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) return src
+  if (/cdninstagram|scontent|fbcdn|threads/i.test(src)) {
+    return `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name)}&inline=1`
+  }
+  return src
+}
+
 export function SavedView() {
   const { saved } = useStore()
   const [q, setQ] = useState('')
@@ -95,13 +104,14 @@ export function SavedView() {
             const lib = isLibraryPost(v)
             const imgCount = v.images?.length || 0
             const plat = platformOf(v)
+            const thumb = mediaProxy(v.coverUrl || v.images?.[0], 'thumb.jpg') || v.coverUrl || v.images?.[0]
             return (
               <li key={v.videoId} className="lib-item">
                 <a href={`#${savedHash(v)}`} className="lib-poster" aria-label={`Open ${v.caption}`}>
-                  {lib && (v.coverUrl || v.images?.[0]) ? (
-                    <img src={v.coverUrl || v.images?.[0]} alt="" />
+                  {lib && thumb ? (
+                    <img src={thumb} alt="" />
                   ) : (
-                    <Poster {...v} removed={v.sourceRemoved} compact />
+                    <Poster {...v} platform={plat} removed={v.sourceRemoved} compact />
                   )}
                   <span className="lib-play"><IconPlay size={20} /></span>
                 </a>
@@ -245,10 +255,11 @@ export function SavedDetailView({ hash }: { hash: string }) {
     if (!video) return []
     const out: GallerySlide[] = []
     const imgs = resolvedImages.length ? resolvedImages : (video.images || []).filter((u) => u && !u.startsWith('blob:'))
-    imgs.forEach((src, index) => out.push({ kind: 'image', src, index }))
+    imgs.forEach((src, index) => out.push({ kind: 'image', src: mediaProxy(src, `img_${index}.jpg`) || src, index }))
     const hasVideo = !!(playSrc || video.permanentPlayUrl || (video.playUrl && !video.playUrl.startsWith('blob:'))) && (video.duration > 0 || !lib || plat === 'instagram' || plat === 'threads')
     if (hasVideo && (playSrc || video.permanentPlayUrl || video.playUrl)) {
-      out.push({ kind: 'video', src: playSrc || video.permanentPlayUrl || video.playUrl || '' })
+      const raw = playSrc || video.permanentPlayUrl || video.playUrl || ''
+      out.push({ kind: 'video', src: mediaProxy(raw, 'video.mp4') || raw })
     }
     return out
   }, [video, resolvedImages, playSrc, lib, plat])
@@ -286,11 +297,11 @@ export function SavedDetailView({ hash }: { hash: string }) {
               <a className="btn btn-ink" href="#link">Re-save link</a>
             </div>
           ) : current?.kind === 'video' ? (
-            <video key={current.src} src={current.src} controls playsInline poster={coverSrc || video.coverUrl} />
+            <video key={current.src} src={current.src} controls playsInline poster={mediaProxy(coverSrc || video.coverUrl, 'cover.jpg') || coverSrc || video.coverUrl} />
           ) : current?.kind === 'image' ? (
             <img key={current.src} src={current.src} alt={`Photo ${current.index + 1} of ${photoCount}`} />
           ) : (
-            <Poster {...video} removed={video.sourceRemoved} />
+            <Poster {...video} platform={plat} removed={video.sourceRemoved} />
           )}
           {total > 1 && (
             <div className="gallery-nav" role="navigation" aria-label="Library slides">
