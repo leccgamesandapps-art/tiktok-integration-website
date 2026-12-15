@@ -27,6 +27,15 @@ const TT_EXAMPLES = [
   'https://www.tiktok.com/@theo.restores/video/7301948822150432042',
 ]
 
+function mediaProxy(src?: string, name = 'media.bin'): string | undefined {
+  if (!src || !/^https?:\/\//i.test(src) || src.startsWith('blob:')) return undefined
+  if (src.includes('blob.vercel-storage.com') || src.includes('public.blob.vercel-storage.com')) return src
+  if (/cdninstagram|scontent|fbcdn|threads/i.test(src)) {
+    return `/api/tiktok/download?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name)}&inline=1`
+  }
+  return src
+}
+
 function parseForPlatform(platform: Platform, value: string) {
   if (platform === 'instagram') return parseInstagramLink(value)
   if (platform === 'threads') return parseThreadsLink(value)
@@ -215,7 +224,10 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
         <div className="detail">
           {lib && images.length > 0 ? (
             <div className="player is-playing">
-              <img src={images[imgIndex] || video.coverUrl} alt={`Photo ${imgIndex + 1} of ${images.length}`} />
+              <img
+                src={mediaProxy(images[imgIndex] || video.coverUrl, `photo_${imgIndex}.jpg`) || images[imgIndex] || video.coverUrl}
+                alt={`Photo ${imgIndex + 1} of ${images.length}`}
+              />
               {images.length > 1 && (
                 <div className="actions" style={{ marginTop: 10, justifyContent: 'center' }}>
                   <button
@@ -241,7 +253,7 @@ export function LinkResultView({ link: linkFromHash }: { link: string }) {
               )}
             </div>
           ) : (
-            <Poster {...video} />
+            <Poster {...video} platform={plat} />
           )}
           <div className="detail-info">
             <dl className="facts">
