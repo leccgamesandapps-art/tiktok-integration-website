@@ -1,12 +1,17 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
 /**
- * Proxies media so the browser can download / archive it
+ * Proxies media so the browser can play / download / archive it
  * (avoids cross-origin blocks on TikTok / Instagram / Threads CDNs).
+ * Use ?inline=1 for <video>/<img> playback (no attachment header).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const src = typeof req.query.src === 'string' ? req.query.src : ''
   const name = typeof req.query.name === 'string' ? req.query.name : 'keepclip-media.bin'
+  const inline =
+    req.query.inline === '1' ||
+    req.query.inline === 'true' ||
+    String(req.query.inline || '').toLowerCase() === 'yes'
 
   if (!src || !/^https?:\/\//i.test(src)) {
     return res.status(400).send('Missing src')
@@ -38,10 +43,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     res.setHeader('Content-Type', contentType)
     res.setHeader('Content-Length', String(buf.length))
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}"`,
-    )
+    if (inline) {
+      res.setHeader('Content-Disposition', `inline; filename="${name.replace(/[^\w.-]+/g, '_')}"`)
+    } else {
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}"`,
+      )
+    }
     res.setHeader('Cache-Control', 'private, max-age=3600')
     res.setHeader('Access-Control-Allow-Origin', '*')
     return res.status(200).send(buf)
