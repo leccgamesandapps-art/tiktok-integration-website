@@ -11,6 +11,7 @@ const SITE = 'https://keepclip.vercel.app'
 const CLAIM_URL = `${SITE}/discord#connect`
 const SETTINGS_URL = `${SITE}/dashboard#settings`
 const SIGNUP_URL = `${SITE}/start#signup`
+const GUILD_ONLY = process.env.DISCORD_GUILD_ID || '1579496280995012728'
 
 type Interaction = {
   type: number
@@ -25,9 +26,10 @@ type Interaction = {
       options?: Array<{ name: string; type: number; value?: string | number | boolean }>
     }>
   }
-  member?: { user?: { id: string; username: string; global_name?: string } }
+  member?: { user?: { id: string; username: string; global_name?: string }; roles?: string[] }
   user?: { id: string; username: string; global_name?: string }
   guild_id?: string
+  channel_id?: string
 }
 
 type DiscordEmbed = {
@@ -208,7 +210,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       ok: true,
       service: 'keepclip-discord-interactions',
-      hint: 'Set Interactions Endpoint URL to this path in Discord Developer Portal',
+      bots: ['keepclip', 'stacker'],
+      stackerAlsoUsesThisUrl: true,
+      hint: 'Both Discord apps can use this Interactions Endpoint URL',
     })
   }
   if (req.method !== 'POST') return res.status(405).end()
@@ -221,16 +225,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).send('bad body')
   }
 
-  const publicKey = process.env.DISCORD_PUBLIC_KEY || ''
+  const keyBot1 = (process.env.DISCORD_PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY_BOT1 || '').trim()
+  const keyBot2 = (process.env.DISCORD_PUBLIC_KEY_BOT2 || process.env.DISCORD_PUBLIC_KEY_STACKER || '').trim()
   const signature = String(req.headers['x-signature-ed25519'] || '')
   const timestamp = String(req.headers['x-signature-timestamp'] || '')
 
-  if (!publicKey) {
-    console.error('DISCORD_PUBLIC_KEY missing')
+  if (!keyBot1 && !keyBot2) {
+    console.error('DISCORD_PUBLIC_KEY / DISCORD_PUBLIC_KEY_BOT2 missing')
     return res.status(500).send('public key not configured')
   }
 
-  if (!verifyDiscordRequest(rawBody, signature, timestamp, publicKey)) {
+  let bot: 'keepclip' | 'stacker' | null = null
+  if (keyBot2 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot2)) bot = 'stacker'
+  else if (keyBot1 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot1)) bot = 'keepclip'
+  else {
     console.error('invalid discord signature')
     return res.status(401).send('invalid request signature')
   }
@@ -246,6 +254,83 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ type: 1 })
   }
 
+  if (bot === 'stacker' && interaction.type === 2) {
+    const GUILD_ID = GUILD_ONLY
+    const CHANNEL_ID = '1581137171732103199'
+    const ROLE_REQUIRED = '1581136104529207367'
+    const ROLE_FAN_XSCC = '1581136587104985098'
+    const name = String(interaction.data?.name || '').toLowerCase()
+    const channelId = interaction.channel_id || ''
+    const roles = interaction.member?.roles || []
+    const userId = interaction.member?.user?.id || interaction.user?.id || ''
+    const inChannel = channelId === CHANNEL_ID
+    const hasRequired = roles.includes(ROLE_REQUIRED)
+
+    if (interaction.guild_id && interaction.guild_id !== GUILD_ID) {
+      return res.status(200).json(ephemeral('This bot only works in the official Keepclip server.'))
+    }
+
+    async function stackerRest(method: string, path: string) {
+      const token = process.env.DISCORD_BOT_TOKEN_BOT2 || process.env.DISCORD_BOT_TOKEN || ''
+      if (!token) throw new Error('no stacker token')
+      const r = await fetch('https://discord.com/api/v10' + path, {
+        method,
+        headers: { Authorization: 'Bot ' + token, 'Content-Type': 'application/json' },
+      })
+      if (!r.ok) throw new Error(String(r.status))
+    }
+
+    if (name === 'xscc' || name === 'xyrenesopiacasiacalixterio') {
+      if (!inChannel) return res.status(200).json(ephemeral('Use this command in <#' + CHANNEL_ID + '> only.'))
+      if (!hasRequired) return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
+      try {
+        await stackerRest('PUT', '/guilds/' + GUILD_ID + '/members/' + userId + '/roles/' + ROLE_FAN_XSCC)
+        return res.status(200).json({
+          type: 4,
+          data: {
+            embeds: [{
+              title: 'Role granted',
+              description: 'You have been given the **Xyrene Sopia Casia Calixterio** role!',
+              color: 0xeb459e,
+            }],
+          },
+        })
+      } catch (e) {
+        console.error('stacker role', e)
+        return res.status(200).json(ephemeral('Could not assign role. Need Manage Roles; bot role above fan role.'))
+      }
+    }
+    if (name === 'fanstacker') {
+      if (!inChannel) return res.status(200).json(ephemeral('Use this command in <#' + CHANNEL_ID + '> only.'))
+      if (!hasRequired) return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
+      return res.status(200).json({
+        type: 4,
+        data: {
+          embeds: [{
+            title: 'Fan Role Commands',
+            description: '**/xscc** — claim Xyrene Sopia Casia Calixterio',
+            color: 0x57f287,
+          }],
+        },
+      })
+    }
+    if (name === 'help' || name === 'stackerhelp') {
+      if (!inChannel) return res.status(200).json(ephemeral('Use this command in <#' + CHANNEL_ID + '> only.'))
+      if (!hasRequired) return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
+      return res.status(200).json({
+        type: 4,
+        data: {
+          embeds: [{
+            title: 'Bot Commands — Keepclip(Stacker)',
+            description: '`/help` · `/fanstacker` · `/xscc` — verification channel only',
+            color: 0x5865f2,
+          }],
+        },
+      })
+    }
+    return res.status(200).json(ephemeral('Unknown Stacker command. Try `/help`.'))
+  }
+
   if (interaction.type === 2) {
     const root = String(interaction.data?.name || '').toLowerCase()
     const sub =
@@ -255,6 +340,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const command = root === 'keepclip' ? sub || 'help' : root
     const user = actor(interaction)
     const opts = subOptions(interaction)
+
+    if (interaction.guild_id && interaction.guild_id !== GUILD_ONLY) {
+      return res.status(200).json(ephemeral('Keepclip bot only works in the official server.'))
+    }
 
     if (command === 'connect') {
       const st = await linkStatus(user.id)
@@ -359,10 +448,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ),
         )
       }
-      // Always use share.html?code= — works in Discord mobile / in-app browser
-      let shareUrl = item.shareCode
-        ? `${SITE}/share.html?code=${item.shareCode}`
-        : item.shareUrl || SITE
+      let shareUrl = item.shareCode ? `${SITE}/share/kc/${item.shareCode}` : item.shareUrl || SITE
       const kind = item.mediaType === 'library' || (item.images && item.images.length) ? 'Library' : 'Video'
       const caption = (item.caption || 'Saved on Keepclip').slice(0, 180)
       const who = targetName ? `for **${targetName}** ` : 'for **everyone** '
@@ -391,16 +477,63 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
     }
 
+    if (command === 'yt_share' || command === 'yt-share') {
+      let targetName = (opts.username || opts.user || '').trim()
+      if (/^(all|everyone|@everyone|\*)$/i.test(targetName)) targetName = ''
+      const your2 = (opts.your2code || opts.yourcode || opts.code || '').trim()
+      if (!your2) {
+        return res.status(200).json(
+          ephemeral(
+            'Usage (Server 2):\n`/keepclip yt_share your2code:<code>`\nYour2Code is not the same as Server 1 YourCode.',
+          ),
+        )
+      }
+      const st = await linkStatus(user.id)
+      if (!st.linked || !st.keepclipUserId) {
+        return res.status(200).json(ephemeral('Connect Keepclip first: **/keepclip connect**'))
+      }
+      let item: Awaited<ReturnType<typeof lookupYourCode>> = null
+      try {
+        const token = blobToken()
+        if (token) {
+          const { list } = await import('@vercel/blob')
+          const listed = await list({
+            prefix: `share/your2code/${st.keepclipUserId}/${your2.toLowerCase()}.json`,
+            token,
+          })
+          if (listed.blobs[0]?.url) item = await (await fetch(listed.blobs[0].url)).json()
+        }
+      } catch (e) {
+        console.error('yt_share', e)
+      }
+      if (!item) {
+        return res.status(200).json(ephemeral('Your2Code not found on Server 2. Save it in yt-dashboard first.'))
+      }
+      const shareUrl = item.shareCode ? `${SITE}/share/kc-yt/${item.shareCode}` : item.shareUrl || SITE
+      const who = targetName ? `for **${targetName}** ` : 'for **everyone** '
+      return res.status(200).json({
+        type: 4,
+        data: {
+          content: `**Keepclip YT** ${who}· Your2Code \`${your2}\`\n${shareUrl}`,
+          embeds: [{
+            title: 'Keepclip Secret Cloud (Server 2)',
+            description: `${who}· ${(item.caption || 'YT share').slice(0, 180)}`,
+            url: shareUrl,
+            color: 0xff0000,
+            footer: { text: `Your2Code: ${your2}` },
+          }],
+        },
+      })
+    }
+
     if (command === 'help' || root === 'keepclip') {
       return res.status(200).json(
         ephemeral(
-          '**Keepclip bot** (`keepclip.vercel.app`)\n' +
-            '`/keepclip connect` — pair Discord ↔ Keepclip account\n' +
-            '`/keepclip verify` — check link\n' +
-            '`/keepclip disconnect` — unlink account\n' +
-            '`/keepclip share yourcode:<code>` — post for **everyone**\n' +
-            '`/keepclip share username:<name> yourcode:<code>` — optional target user\n' +
-            `Share URL: ${SITE}/share.html?code=<sharecode>`,
+          '**Keepclip bot**\n' +
+            '`/keepclip connect` · `/keepclip verify` · `/keepclip disconnect`\n' +
+            '`/keepclip share yourcode:<code>` — Server 1\n' +
+            '`/keepclip yt_share your2code:<code>` — Server 2\n' +
+            `S1: ${SITE}/share/kc/<code> · S2: ${SITE}/share/kc-yt/<code>`,
         ),
       )
     }
