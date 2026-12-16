@@ -14,6 +14,7 @@ export default defineConfig({
         discord: resolve(__dirname, 'discord.html'),
         docs: resolve(__dirname, 'docs.html'),
         share: resolve(__dirname, 'share.html'),
+        'yt-dashboard': resolve(__dirname, 'yt-dashboard.html'),
         safety: resolve(__dirname, 'safety/index.html'),
       },
     },
