@@ -7,12 +7,25 @@
   "functions": {
     "api/tiktok/resolve.ts": { "maxDuration": 60 },
     "api/social/resolve.ts": { "maxDuration": 60 },
-    "api/cloud/put.ts": { "maxDuration": 60 }
+    "api/cloud/put.ts": { "maxDuration": 60 },
+    "api/interactions.ts": { "maxDuration": 30 },
+    "api/keepclip-bot1.ts": { "maxDuration": 30 },
+    "api/keepclip-bot2.ts": { "maxDuration": 30 }
   },
   "redirects": [
     {
+      "source": "/share/kc/:code",
+      "destination": "/share.html?server=kc&code=:code",
+      "permanent": false
+    },
+    {
+      "source": "/share/kc-yt/:code",
+      "destination": "/share.html?server=kc-yt&code=:code",
+      "permanent": false
+    },
+    {
       "source": "/share/:code",
-      "destination": "/share.html?code=:code",
+      "destination": "/share.html?server=kc&code=:code",
       "permanent": false
     }
   ],
@@ -21,6 +34,8 @@
     { "source": "/start/", "destination": "/start.html" },
     { "source": "/dashboard", "destination": "/dashboard.html" },
     { "source": "/dashboard/", "destination": "/dashboard.html" },
+    { "source": "/yt-dashboard", "destination": "/yt-dashboard.html" },
+    { "source": "/yt-dashboard/", "destination": "/yt-dashboard.html" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/admin/", "destination": "/admin.html" },
     { "source": "/discord", "destination": "/discord.html" },
