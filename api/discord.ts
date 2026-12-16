@@ -57,18 +57,37 @@ const COMMANDS = [
       {
         type: 1,
         name: 'share',
-        description: 'Post a saved Keepclip item by YourCode (username optional = everyone)',
+        description: 'Server 1 — post by YourCode (TikTok/IG/Threads cloud)',
         options: [
           {
             type: 3,
             name: 'yourcode',
-            description: 'YourCode from website Saved → Share',
+            description: 'YourCode from dashboard Saved → Share',
             required: true,
           },
           {
             type: 3,
             name: 'username',
-            description: 'Optional — Discord username; omit = post for everyone',
+            description: 'Optional Discord username; omit = everyone',
+            required: false,
+          },
+        ],
+      },
+      {
+        type: 1,
+        name: 'yt_share',
+        description: 'Server 2 — post by Your2Code (YouTube / secret cloud)',
+        options: [
+          {
+            type: 3,
+            name: 'your2code',
+            description: 'Your2Code from yt-dashboard (not Server 1 YourCode)',
+            required: true,
+          },
+          {
+            type: 3,
+            name: 'username',
+            description: 'Optional Discord username; omit = everyone',
             required: false,
           },
         ],
