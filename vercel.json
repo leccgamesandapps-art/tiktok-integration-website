@@ -5,12 +5,10 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
+    "api/**/*.ts": { "maxDuration": 30 },
     "api/tiktok/resolve.ts": { "maxDuration": 60 },
     "api/social/resolve.ts": { "maxDuration": 60 },
-    "api/cloud/put.ts": { "maxDuration": 60 },
-    "api/interactions.ts": { "maxDuration": 30 },
-    "api/keepclip-bot1.ts": { "maxDuration": 30 },
-    "api/keepclip-bot2.ts": { "maxDuration": 30 }
+    "api/cloud/put.ts": { "maxDuration": 60 }
   },
   "redirects": [
     {
@@ -30,6 +28,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/keepclip-bot1", "destination": "/api/interactions" },
     { "source": "/start", "destination": "/start.html" },
     { "source": "/start/", "destination": "/start.html" },
     { "source": "/dashboard", "destination": "/dashboard.html" },

@@ -2,14 +2,13 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createPublicKey, verify } from 'node:crypto'
 
 /**
- * Keepclip(Stacker) Bot 2 — fan roles / channel-gated commands
- * Interaction Endpoint URL:
- *   https://keepclip.vercel.app/api/keepclip-bot2
+ * Keepclip(Stacker) — Discord Interactions Endpoint
+ * URL: https://keepclip.vercel.app/api/keepclip-bot2
  *
- * Env (set on Vercel — never commit tokens):
- *   DISCORD_PUBLIC_KEY_BOT2
- *   DISCORD_BOT_TOKEN_BOT2
- *   DISCORD_GUILD_ID=1579496280995012728
+ * Vercel env (required for Discord Save / verification):
+ *   DISCORD_PUBLIC_KEY_BOT2 = Public Key from Developer Portal
+ *   DISCORD_BOT_TOKEN_BOT2  = Bot token
+ *   DISCORD_GUILD_ID        = 1579496280995012728
  */
 
 export const config = {
@@ -24,13 +23,8 @@ const ROLE_FAN_XSCC = '1581136587104985098'
 
 type Interaction = {
   type: number
-  data?: {
-    name?: string
-  }
-  member?: {
-    user?: { id: string; username: string }
-    roles?: string[]
-  }
+  data?: { name?: string }
+  member?: { user?: { id: string; username: string }; roles?: string[] }
   user?: { id: string; username: string }
   guild_id?: string
   channel_id?: string
@@ -47,40 +41,39 @@ function readRawBody(req: VercelRequest): Promise<string> {
   })
 }
 
-function verifySig(raw: string, signature: string | undefined, timestamp: string | undefined) {
-  const pub =
-    process.env.DISCORD_PUBLIC_KEY_BOT2 ||
-    process.env.DISCORD_PUBLIC_KEY_STACKER ||
-    process.env.DISCORD_PUBLIC_KEY ||
-    ''
-  if (!pub || !signature || !timestamp) return false
+function verifyDiscordRequest(
+  rawBody: string,
+  signature: string,
+  timestamp: string,
+  publicKey: string,
+): boolean {
+  if (!signature || !timestamp || !publicKey) return false
   try {
     const key = createPublicKey({
-      key: Buffer.from('302a300506032b6570032100' + pub, 'hex'),
+      key: Buffer.concat([
+        Buffer.from('302a300506032b6570032100', 'hex'),
+        Buffer.from(publicKey.trim(), 'hex'),
+      ]),
       format: 'der',
       type: 'spki',
     })
-    return verify(null, Buffer.from(timestamp + raw), key, Buffer.from(signature, 'hex'))
-  } catch {
+    return verify(null, Buffer.from(timestamp + rawBody), key, Buffer.from(signature, 'hex'))
+  } catch (err) {
+    console.error('stacker verify', err)
     return false
   }
 }
 
 function ephemeral(content: string) {
-  return { type: 4, data: { content, flags: 64 } }
+  return { type: 4, data: { flags: 64, content } }
 }
 
 function embedReply(title: string, description: string, color = 0x5865f2) {
-  return {
-    type: 4,
-    data: {
-      embeds: [{ title, description, color }],
-    },
-  }
+  return { type: 4, data: { embeds: [{ title, description, color }] } }
 }
 
 async function rest(method: string, path: string, body?: unknown) {
-  const token = process.env.DISCORD_BOT_TOKEN_BOT2 || process.env.DISCORD_BOT_TOKEN
+  const token = process.env.DISCORD_BOT_TOKEN_BOT2 || process.env.DISCORD_BOT_TOKEN || ''
   if (!token) throw new Error('DISCORD_BOT_TOKEN_BOT2 not set')
   const res = await fetch(`https://discord.com/api/v10${path}`, {
     method,
@@ -90,33 +83,70 @@ async function rest(method: string, path: string, body?: unknown) {
     },
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (!res.ok) {
-    const t = await res.text()
-    throw new Error(`${res.status} ${t}`)
-  }
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
   if (res.status === 204) return null
   return res.json()
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method === 'GET') {
+    const hasKey = !!(
+      process.env.DISCORD_PUBLIC_KEY_BOT2 ||
+      process.env.DISCORD_PUBLIC_KEY_STACKER ||
+      process.env.DISCORD_PUBLIC_KEY
+    )
+    return res.status(200).json({
+      ok: true,
+      service: 'keepclip-stacker-bot2',
+      publicKeyConfigured: hasKey,
+      guildId: GUILD_ID,
+      hint: 'Set Interactions Endpoint URL to this path in Discord Developer Portal',
+    })
+  }
+
   if (req.method !== 'POST') return res.status(405).send('POST only')
 
-  const raw = await readRawBody(req)
-  const signature = req.headers['x-signature-ed25519'] as string | undefined
-  const timestamp = req.headers['x-signature-timestamp'] as string | undefined
-  if (!verifySig(raw, signature, timestamp)) {
+  let rawBody: string
+  try {
+    rawBody = await readRawBody(req)
+  } catch {
+    return res.status(400).send('bad body')
+  }
+
+  const publicKey = (
+    process.env.DISCORD_PUBLIC_KEY_BOT2 ||
+    process.env.DISCORD_PUBLIC_KEY_STACKER ||
+    process.env.DISCORD_PUBLIC_KEY ||
+    ''
+  ).trim()
+
+  const signature = String(req.headers['x-signature-ed25519'] || '')
+  const timestamp = String(req.headers['x-signature-timestamp'] || '')
+
+  if (!publicKey) {
+    console.error('DISCORD_PUBLIC_KEY_BOT2 missing')
+    return res.status(500).send('public key not configured')
+  }
+
+  if (!verifyDiscordRequest(rawBody, signature, timestamp, publicKey)) {
+    console.error('invalid discord signature for stacker')
     return res.status(401).send('invalid request signature')
   }
 
   let interaction: Interaction
   try {
-    interaction = JSON.parse(raw)
+    interaction = JSON.parse(rawBody) as Interaction
   } catch {
     return res.status(400).send('bad json')
   }
 
-  if (interaction.type === 1) return res.status(200).json({ type: 1 })
-  if (interaction.type !== 2) return res.status(200).json({ type: 1 })
+  if (interaction.type === 1) {
+    return res.status(200).json({ type: 1 })
+  }
+
+  if (interaction.type !== 2) {
+    return res.status(200).json({ type: 1 })
+  }
 
   if (interaction.guild_id && interaction.guild_id !== GUILD_ID) {
     return res.status(200).json(ephemeral('This bot only works in the official Keepclip server.'))
@@ -126,17 +156,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const channelId = interaction.channel_id || ''
   const roles = interaction.member?.roles || []
   const userId = interaction.member?.user?.id || interaction.user?.id || ''
-
   const inChannel = channelId === CHANNEL_ID
   const hasRequired = roles.includes(ROLE_REQUIRED)
 
-  if (['xyrenesopiacasiacalixterio', 'xscc'].includes(name)) {
-    if (!inChannel) {
-      return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
-    }
-    if (!hasRequired) {
+  if (name === 'xscc' || name === 'xyrenesopiacasiacalixterio') {
+    if (!inChannel) return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
+    if (!hasRequired)
       return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
-    }
     try {
       await rest('PUT', `/guilds/${GUILD_ID}/members/${userId}/roles/${ROLE_FAN_XSCC}`)
       return res.status(200).json(
@@ -149,60 +175,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (e) {
       console.error('give role', e)
       return res.status(200).json(
-        ephemeral(
-          'Could not assign role. Check bot **Manage Roles** and that the bot role is above the fan role.',
-        ),
+        ephemeral('Could not assign role. Bot needs Manage Roles and must sit above the fan role.'),
       )
     }
   }
 
   if (name === 'fanstacker') {
-    if (!inChannel) {
-      return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
-    }
-    if (!hasRequired) {
+    if (!inChannel) return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
+    if (!hasRequired)
       return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
-    }
     return res.status(200).json(
       embedReply(
         'Fan Role Commands',
-        [
-          'Claim fan roles here (channel-restricted):',
-          '',
-          '`/xscc` or `/xyrenesopiacasiacalixterio`',
-          '→ Xyrene Sopia Casia Calixterio fan role',
-          '',
-          'More fan claims can be added later.',
-        ].join('\n'),
+        ['**/xscc** — claim Xyrene Sopia Casia Calixterio', '', 'More fan role commands can be added here.'].join(
+          '\n',
+        ),
         0x57f287,
       ),
     )
   }
 
-  if (name === 'help' || name === 'stacker-help') {
-    if (!inChannel) {
-      return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
-    }
-    if (!hasRequired) {
+  if (name === 'help' || name === 'stackerhelp') {
+    if (!inChannel) return res.status(200).json(ephemeral(`Use this command in <#${CHANNEL_ID}> only.`))
+    if (!hasRequired)
       return res.status(200).json(ephemeral('You needed to ask owner to give this role one to you'))
-    }
     return res.status(200).json(
       embedReply(
         'Bot Commands — Keepclip(Stacker)',
         [
           '**General**',
           '`/help` — this list',
-          '`/fanstacker` — fan role command list',
+          '`/fanstacker` — fan role list',
           '',
           '**Fan roles**',
-          '`/xscc` — claim Xyrene Sopia Casia Calixterio',
+          '`/xscc` — Xyrene Sopia Casia Calixterio',
           '',
-          'All commands only work in the verification channel.',
+          `Only in <#${CHANNEL_ID}>.`,
         ].join('\n'),
         0x5865f2,
       ),
     )
   }
 
-  return res.status(200).json(ephemeral('Unknown Stacker command. Try `/help`.'))
+  return res.status(200).json(ephemeral('Unknown command. Try `/help`.'))
 }
