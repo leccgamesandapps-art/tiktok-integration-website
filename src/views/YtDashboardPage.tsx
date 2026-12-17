@@ -34,7 +34,7 @@ export function YtDashboardPage() {
 
   async function ensureCloud(userId: string, displayName: string) {
     try {
-      const res = await fetch('/api/db/cloud-id?action=ensure', {
+      const res = await fetch('/api/cloud/get?action=ensure', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, displayName }),
