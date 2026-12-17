@@ -23,9 +23,9 @@ export function YtDashboardPage() {
   const [your2, setYour2] = useState('')
   const [cloud, setCloud] = useState<Record<string, CloudUser>>({})
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
 
   const me = USERS[active]
+  const sharePathExample = '/share/kc-yt/{sharecode}'
 
   useEffect(() => {
     void ensureCloud(USERS[0].userId, USERS[0].displayName)
@@ -42,35 +42,25 @@ export function YtDashboardPage() {
       const j = await res.json()
       if (j.ok && j.user) {
         setCloud((c) => ({ ...c, [userId]: j.user }))
-      } else {
-        setCloud((c) => ({
-          ...c,
-          [userId]:
-            c[userId] ||
-            ({
-              userId,
-              displayName,
-              cloudId_s1: 'kc1_local_' + userId.slice(-4),
-              cloudId_s2: 'kc2_local_' + userId.slice(-4),
-            } as CloudUser),
-        }))
+        return
       }
     } catch {
-      setCloud((c) => ({
-        ...c,
-        [userId]: {
-          userId,
-          displayName,
-          cloudId_s1: 'kc1_local_' + userId.slice(-4),
-          cloudId_s2: 'kc2_local_' + userId.slice(-4),
-        },
-      }))
+      /* fall through */
     }
+    setCloud((c) => ({
+      ...c,
+      [userId]: {
+        userId,
+        displayName,
+        cloudId_s1: 'kc1_local_' + userId.slice(-4),
+        cloudId_s2: 'kc2_local_' + userId.slice(-4),
+      },
+    }))
   }
 
   const sharePreview = useMemo(() => {
     if (!your2.trim()) return ''
-    return 'Public link shape: /share/kc-yt/<sharecode> · Discord: /keepclip yt_share'
+    return 'Discord: /keepclip yt_share your2code:' + your2
   }, [your2])
 
   return (
@@ -84,7 +74,9 @@ export function YtDashboardPage() {
           <p className="kicker" style={{ margin: 0 }}>
             Server 2 · Secret cloud
           </p>
-          <h1 style={{ margin: 0, fontSize: '1.25rem' }}>YouTube & Friends</h1>
+          <h1 style={{ margin: 0, fontSize: '1.25rem' }}>
+            YouTube & Friends
+          </h1>
         </div>
         <nav style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <a className="btn btn-sm btn-ghost" href="/dashboard">
@@ -130,17 +122,11 @@ export function YtDashboardPage() {
       </div>
 
       <main style={{ padding: 16, maxWidth: 720 }}>
-        {err ? (
-          <p className="fine" style={{ color: '#f66' }}>
-            {err}
-          </p>
-        ) : null}
-
         {tab === 'cloud' && (
           <section className="view">
             <p className="muted">
-              Two test identities. Each gets <strong>cloudId_s1</strong> (dashboard) and{' '}
-              <strong>cloudId_s2</strong> (this page). Switch users above to test isolation.
+              Two test identities. Each gets cloudId_s1 (dashboard) and cloudId_s2 (this page). Switch users above
+              to test isolation.
             </p>
             <div style={{ display: 'grid', gap: 12 }}>
               {USERS.map((u) => {
@@ -162,7 +148,6 @@ export function YtDashboardPage() {
               disabled={busy}
               onClick={() => {
                 setBusy(true)
-                setErr('')
                 Promise.all([
                   ensureCloud(USERS[0].userId, USERS[0].displayName),
                   ensureCloud(USERS[1].userId, USERS[1].displayName),
@@ -247,9 +232,9 @@ export function YtDashboardPage() {
         {tab === 'share' && (
           <section className="view">
             <p className="muted">
-              <strong>Your2Code</strong> for Server 2. Active: <strong>{me.displayName}</strong>
+              Your2Code for Server 2. Active: <strong>{me.displayName}</strong>
             </p>
-            <p className="fine mono">/share/kc-yt/<sharecode></p>
+            <p className="fine mono">{sharePathExample}</p>
             <label className="fine">
               Your2Code
               <input
