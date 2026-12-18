@@ -1,10 +1,17 @@
 import { useStore } from '../../lib'
 import { Avatar } from '../../components/Brand'
 
+function hueFrom(name: string): number {
+  let h = 0
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0
+  return h % 360
+}
+
 export function HomeView() {
   const { user } = useStore()
   if (!user) return null
   const t = user.tiktok
+  const label = user.displayName || user.email || 'U'
 
   return (
     <section className="view home-view">
@@ -17,15 +24,19 @@ export function HomeView() {
             Connect (OAuth) is locked in V1 A1.4 — use Discord instead.
           </p>
         </div>
-        <Avatar name={user.displayName || user.email || 'U'} size={48} />
+        <Avatar name={label} hue={hueFrom(label)} size={48} />
       </header>
 
       {t ? (
         <div className="profile-card glass">
           <div className="profile-row">
-            <Avatar name={t.displayName || t.username} src={t.avatarUrl} size={56} />
+            <Avatar
+              name={t.displayName || t.username || t.name || 'TT'}
+              hue={typeof t.avatarHue === 'number' ? t.avatarHue : hueFrom(t.username || 'tt')}
+              size={56}
+            />
             <div>
-              <strong>{t.displayName || t.username}</strong>
+              <strong>{t.displayName || t.name || t.username}</strong>
               <p className="fine dim">@{t.username}</p>
               <span className="hint">TikTok profile (legacy)</span>
             </div>
