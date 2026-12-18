@@ -32,18 +32,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 function authorized(req: VercelRequest): boolean {
-  const secret = process.env.DISCORD_BOT_API_SECRET || ''
-  const botToken = process.env.DISCORD_BOT_TOKEN || ''
+  const secret = (process.env.DISCORD_BOT_API_SECRET || '').trim()
+  const botToken = (process.env.DISCORD_BOT_TOKEN || '').trim()
   const auth = String(req.headers.authorization || '').trim()
-  const q = typeof req.query.secret === 'string' ? req.query.secret : ''
+  const q = typeof req.query.secret === 'string' ? req.query.secret.trim() : ''
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  const fixed = 'keepclip-discord-reg-2026'
-  return (
-    (!!secret && (bearer === secret || q === secret)) ||
-    (!!botToken && bearer === botToken) ||
-    bearer === fixed ||
-    q === fixed
-  )
+  // No hardcoded public passwords. Prefer DISCORD_BOT_API_SECRET; bot token also accepted.
+  if (secret && (bearer === secret || q === secret)) return true
+  if (botToken && bearer === botToken) return true
+  return false
 }
 
 const COMMANDS = [
@@ -102,7 +99,7 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({
       ok: false,
       error: 'Unauthorized',
-      hint: 'Authorization: Bearer keepclip-discord-reg-2026 (or DISCORD_BOT_TOKEN)',
+      hint: 'Authorization: Bearer <DISCORD_BOT_API_SECRET or DISCORD_BOT_TOKEN>',
     })
   }
 
