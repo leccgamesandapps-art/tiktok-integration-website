@@ -1,27 +1,27 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Keepclip — Docs</title>
-    <meta name="description" content="Documentation for Keepclip — versions, features, and safety." />
+    <title>Keepclip Docs</title>
+    <link rel="icon" href="/favicon.svg" />
     <style>
       :root {
-        --paper: #f2ebdd;
-        --ink: #1d1a16;
-        --ink-2: #4a443b;
-        --accent: #e0502a;
-        --rule: #d6cab2;
+        --ink: #1a1510;
+        --ink-2: #4a433a;
+        --paper: #f7f2e8;
+        --rule: #e5dfd3;
+        --accent: #c45c26;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
         background: var(--paper);
         color: var(--ink);
-        font: 16px/1.6 system-ui, -apple-system, sans-serif;
+        line-height: 1.55;
       }
-      .wrap { max-width: 800px; margin: 0 auto; padding: 40px 20px 80px; }
+      .wrap { max-width: 720px; margin: 0 auto; padding: 24px 20px 80px; }
       header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
       .logo-mark {
         width: 36px; height: 36px;
@@ -74,62 +74,46 @@
 
       <section id="version">
         <h2>Version History</h2>
-        <p>Current release: <span class="badge">V1 A1.3 · 1.0.3-officialA1</span></p>
+        <p>Current release: <span class="badge">V1 A1.4 · 1.0.4-officialA1</span></p>
 
         <div class="version-card">
-          <h3>V1 A1.3 — 1.0.3-officialA1 <span class="badge">Latest</span></h3>
+          <h3>V1 A1.4 — 1.0.4-officialA1 <span class="badge">Latest</span></h3>
           <ul>
-            <li>Fixed Instagram multi-photo libraries archiving as only 1 image (correct CDN Referer + carousel extraction)</li>
-            <li>YourCode: Share URL and Discord YourCode are separate; save YourCode on the website before using /keepclip share</li>
-            <li>Discord bot runs as HTTP interactions on the same Vercel site (no separate “start bot” process)</li>
-            <li>TikTok / Instagram / Threads: post links, share links, reels, libraries</li>
-            <li>This docs page: home, version history, safety links</li>
+            <li>TikTok Connect (OAuth) locked — connection issues</li>
+            <li>Discord Application &amp; Bot is the supported account link path</li>
+            <li>Env vars: Discord + Blob only (no TikTok Login required)</li>
+            <li>Share routes /share/kc/ and /share/kc-yt/</li>
+            <li>Hobby plan: ≤12 serverless functions</li>
           </ul>
         </div>
 
         <div class="version-card">
-          <h3>V1 A1.2 — 1.0.2-officialA1</h3>
+          <h3>V1 A1.3 — 1.0.3-officialA1</h3>
           <ul>
-            <li>Threads tab + category filter (same library pattern as Instagram)</li>
-            <li>Discord slash commands: /keepclip connect, verify, disconnect, share, help</li>
-            <li>Share URL + YourCode system</li>
-            <li>Interactions signature fix (raw body)</li>
+            <li>YourCode reliability and multi-platform polish</li>
+            <li>Instagram / Threads extraction improvements</li>
           </ul>
         </div>
 
         <div class="version-card">
-          <h3>V1 A1.1</h3>
+          <h3>V1 A1.2 / A1.1 / A1</h3>
           <ul>
-            <li>Instagram libraries (photos / carousels / reels)</li>
-            <li>Cloud permanent Blob saves</li>
-            <li>#saved filters by platform</li>
-          </ul>
-        </div>
-
-        <div class="version-card">
-          <h3>V1 A1</h3>
-          <ul>
-            <li>First release: TikTok save, dashboard, accounts</li>
-            <li>Paste link → preview → save to cloud</li>
+            <li>Core dashboard #link / #saved</li>
+            <li>Discord bot connect / share foundation</li>
           </ul>
         </div>
       </section>
 
       <section id="safety">
         <h2>Safety</h2>
-        <p>
-          Keepclip is a private personal archive. Only save content you are allowed to keep.
-          We do not run a public content network. Full legal text is on the safety pages.
-        </p>
+        <p>Keepclip is a personal archive tool. Only save content you have rights to keep for personal use. Do not redistribute copyrighted media.</p>
         <div class="btn-row">
-          <a class="btn btn-accent" href="/safety#terms">Terms of Service</a>
-          <a class="btn" href="/safety#policy">Privacy Policy</a>
+          <a class="btn" href="/safety#terms">Terms</a>
+          <a class="btn" href="/safety#policy">Policy</a>
         </div>
-        <p style="margin-top: 16px;">
-          Media is stored in your private cloud (Vercel Blob). You can delete any item at any time.
-          Discord pairing is optional and can be disconnected with <code>/keepclip disconnect</code>.
-        </p>
       </section>
+
+      <p style="margin-top:48px"><a href="/">← Home</a> · <a href="/dashboard">Dashboard</a> · <a href="/discord">Discord</a></p>
     </div>
   </body>
 </html>
