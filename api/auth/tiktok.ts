@@ -1,32 +1,28 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 
-const PRODUCTION_KEY = 'awfbpi23q6j68szr'
-const SANDBOX_KEY = 'sbawm6a9sm8ieqe6kj'
-const REDIRECT_URI = 'https://keepclip.vercel.app/api/auth/tiktok/callback'
-
+/**
+ * TikTok Login Kit entry — LOCKED in V1 A1.4.
+ * Media save from TikTok links still uses /api/tiktok/resolve (unrelated to OAuth connect).
+ */
 export default function handler(req: VercelRequest, res: VercelResponse) {
-  const mode = (req.query.mode as string) || 'signin'
-  // Default to Sandbox while Production is Draft (TikTok rejects Draft client_key)
-  // Explicit sandbox=1 or mode=connect → Sandbox
-  // production=1 → force Production key
-  const forceProd = req.query.production === '1'
-  const useSandbox =
-    !forceProd &&
-    (req.query.sandbox === '1' || mode === 'connect' || mode === 'sandbox' || true)
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  if (req.method === 'OPTIONS') return res.status(204).end()
 
-  const clientKey = useSandbox ? SANDBOX_KEY : PRODUCTION_KEY
+  const accept = String(req.headers.accept || '')
+  if (accept.includes('text/html') && !String(req.query.json || '')) {
+    res.statusCode = 302
+    res.setHeader(
+      'Location',
+      '/dashboard#settings?tiktok=locked&msg=' +
+        encodeURIComponent('TikTok Connect is locked in V1 A1.4. Use Discord + link save instead.'),
+    )
+    return res.end()
+  }
 
-  const state = Buffer.from(
-    JSON.stringify({ mode, sandbox: useSandbox, t: Date.now() }),
-  ).toString('base64url')
-
-  const params = new URLSearchParams({
-    client_key: clientKey,
-    scope: 'user.info.basic',
-    response_type: 'code',
-    redirect_uri: REDIRECT_URI,
-    state,
+  return res.status(503).json({
+    ok: false,
+    locked: true,
+    version: 'V1 A1.4',
+    error: 'TikTok Connect is locked in V1 A1.4 due to connection issues. Saving TikTok/Instagram/Threads links still works from #link. Use Discord for account linking.',
   })
-
-  res.redirect(302, `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`)
 }

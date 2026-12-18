@@ -1,5 +1,6 @@
-/** Keepclip Project V1 — release A1.3 (YouCode reliability + multi-platform polish) */
+/** Keepclip Project V1 — release A1.4 (Discord-first; TikTok Connect locked) */
 export const PROJECT = 'V1' as const
-export const RELEASE = 'A1.3' as const
-export const VERSION = '1.0.3-officialA1'
-export const VERSION_LABEL = 'Keepclip 1.0.3 · official A1.3'
+export const RELEASE = 'A1.4' as const
+export const VERSION = '1.0.4-officialA1'
+export const VERSION_LABEL = 'Keepclip 1.0.4 · official A1.4'
+export const TIKTOK_CONNECT_LOCKED = true
