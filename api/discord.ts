@@ -4,6 +4,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
  * Combined Discord API (one function):
  * POST ?action=create-code | claim | register
  * GET  ?action=status
+ * register: ?bot=1|keepclip|2|stacker|both
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -37,13 +38,12 @@ function authorized(req: VercelRequest): boolean {
   const auth = String(req.headers.authorization || '').trim()
   const q = typeof req.query.secret === 'string' ? req.query.secret.trim() : ''
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  // No hardcoded public passwords. Prefer DISCORD_BOT_API_SECRET; bot token also accepted.
   if (secret && (bearer === secret || q === secret)) return true
   if (botToken && bearer === botToken) return true
   return false
 }
 
-const COMMANDS = [
+const KEEPCLIP_COMMANDS = [
   {
     name: 'keepclip',
     description: 'Keepclip — link Discord and share saved clips',
@@ -56,18 +56,8 @@ const COMMANDS = [
         name: 'share',
         description: 'Server 1 — post by YourCode (TikTok/IG/Threads cloud)',
         options: [
-          {
-            type: 3,
-            name: 'yourcode',
-            description: 'YourCode from dashboard Saved → Share',
-            required: true,
-          },
-          {
-            type: 3,
-            name: 'username',
-            description: 'Optional Discord username; omit = everyone',
-            required: false,
-          },
+          { type: 3, name: 'yourcode', description: 'YourCode from dashboard Saved → Share', required: true },
+          { type: 3, name: 'username', description: 'Optional Discord username; omit = everyone', required: false },
         ],
       },
       {
@@ -75,24 +65,50 @@ const COMMANDS = [
         name: 'yt_share',
         description: 'Server 2 — post by Your2Code (YouTube / secret cloud)',
         options: [
-          {
-            type: 3,
-            name: 'your2code',
-            description: 'Your2Code from yt-dashboard (not Server 1 YourCode)',
-            required: true,
-          },
-          {
-            type: 3,
-            name: 'username',
-            description: 'Optional Discord username; omit = everyone',
-            required: false,
-          },
+          { type: 3, name: 'your2code', description: 'Your2Code from yt-dashboard', required: true },
+          { type: 3, name: 'username', description: 'Optional Discord username; omit = everyone', required: false },
         ],
       },
       { type: 1, name: 'help', description: 'List Keepclip bot commands' },
     ],
   },
 ]
+
+/** Preferred over /xscc — Discord clients sometimes remap short names (e.g. toward /tts) */
+const STACKER_COMMANDS = [
+  {
+    name: 'fanselect',
+    description: 'Claim a fan role by type (preferred over /xscc)',
+    options: [
+      {
+        type: 3,
+        name: 'type',
+        description: 'Fan type',
+        required: true,
+        choices: [{ name: 'xscc — Xyrene Sopia Casia Calixterio', value: 'xscc' }],
+      },
+    ],
+  },
+  { name: 'fanstacker', description: 'List fan role claim commands' },
+  { name: 'help', description: 'List Keepclip(Stacker) commands' },
+]
+
+async function putGuildCommands(clientId: string, guildId: string, token: string, commands: unknown[]) {
+  const headers = {
+    Authorization: `Bot ${token}`,
+    'Content-Type': 'application/json',
+  }
+  const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
+  await fetch(globalUrl, { method: 'PUT', headers, body: JSON.stringify([]) })
+  const guildUrl = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
+  const guildRes = await fetch(guildUrl, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(commands),
+  })
+  const guildData = await guildRes.json()
+  return { ok: guildRes.ok, status: guildRes.status, data: guildData }
+}
 
 async function registerCommands(req: VercelRequest, res: VercelResponse) {
   if (!authorized(req)) {
@@ -103,54 +119,59 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
     })
   }
 
-  const token = process.env.DISCORD_BOT_TOKEN
-  const clientId = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID || '1580239810570748028'
   const guildId = process.env.DISCORD_GUILD_ID || '1579496280995012728'
-  if (!token) {
-    return res.status(503).json({ ok: false, error: 'Set DISCORD_BOT_TOKEN on Vercel' })
-  }
+  const which = String(req.query.bot || req.query.which || 'both').toLowerCase()
 
-  const headers = {
-    Authorization: `Bot ${token}`,
-    'Content-Type': 'application/json',
-  }
+  const token1 = (process.env.DISCORD_BOT_TOKEN || '').trim()
+  const client1 =
+    process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID || '1580239810570748028'
+  const token2 = (process.env.DISCORD_BOT_TOKEN_BOT2 || process.env.DISCORD_BOT_TOKEN2 || '').trim()
+  const client2 =
+    process.env.DISCORD_CLIENT_ID_BOT2 || process.env.DISCORD_CLIENT_ID2 || '1581138822022959197'
+
+  const results: Record<string, unknown> = {}
 
   try {
-    const globalUrl = `https://discord.com/api/v10/applications/${clientId}/commands`
-    const clearGlobal = await fetch(globalUrl, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify([]),
-    })
-    const clearData = await clearGlobal.json().catch(() => null)
-
-    const guildUrl = `https://discord.com/api/v10/applications/${clientId}/guilds/${guildId}/commands`
-    const guildRes = await fetch(guildUrl, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(COMMANDS),
-    })
-    const guildData = await guildRes.json()
-    if (!guildRes.ok) {
-      return res.status(guildRes.status).json({ ok: false, scope: 'guild', error: guildData })
+    if (which === '1' || which === 'keepclip' || which === 'both' || which === 'all') {
+      if (!token1) {
+        results.keepclip = { ok: false, error: 'DISCORD_BOT_TOKEN missing' }
+      } else {
+        const r = await putGuildCommands(client1, guildId, token1, KEEPCLIP_COMMANDS)
+        results.keepclip = {
+          ok: r.ok,
+          status: r.status,
+          scope: `guild:${guildId}`,
+          commands: r.ok && Array.isArray(r.data) ? r.data.map((c: { name: string }) => c.name) : r.data,
+        }
+      }
     }
 
-    const inviteUrl =
-      `https://discord.com/api/oauth2/authorize?client_id=${clientId}` +
-      `&permissions=2048` +
-      `&scope=bot%20applications.commands`
+    if (which === '2' || which === 'stacker' || which === 'both' || which === 'all') {
+      if (!token2) {
+        results.stacker = { ok: false, error: 'DISCORD_BOT_TOKEN_BOT2 missing' }
+      } else {
+        const r = await putGuildCommands(client2, guildId, token2, STACKER_COMMANDS)
+        results.stacker = {
+          ok: r.ok,
+          status: r.status,
+          scope: `guild:${guildId}`,
+          commands: r.ok && Array.isArray(r.data) ? r.data.map((c: { name: string }) => c.name) : r.data,
+        }
+      }
+    }
 
-    return res.status(200).json({
-      ok: true,
-      registered: {
-        guild: Array.isArray(guildData) ? guildData.length : 1,
-        globalCleared: clearGlobal.ok,
+    const allOk = Object.values(results).every((v) => (v as { ok?: boolean }).ok)
+    return res.status(allOk ? 200 : 207).json({
+      ok: allOk,
+      registered: results,
+      note: 'Stacker: use /fanselect type:xscc (avoids /xscc → /tts client remaps)',
+      curl: {
+        both: 'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=both" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
+        keepclip:
+          'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=1" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
+        stacker:
+          'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=2" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
       },
-      scope: `guild:${guildId}`,
-      commands: guildData,
-      globalClear: clearGlobal.ok ? 'cleared' : clearData,
-      inviteUrl,
-      note: 'Commands are guild-only to avoid duplicate entries in Discord UI',
     })
   } catch (err) {
     console.error('discord register', err)
