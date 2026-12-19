@@ -320,7 +320,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (bot === 'stacker' && interaction.type === 2) {
     const GUILD_ID = GUILD_ONLY
-    const CHANNEL_ID = '1581137171732103199'
+    const CHANNEL_ID = '1581162743111614586'
     const ROLE_REQUIRED = '1581136104529207367'
     const ROLE_FAN_XSCC = '1581136587104985098'
     const name = String(interaction.data?.name || '').toLowerCase()
