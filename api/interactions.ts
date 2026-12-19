@@ -53,21 +53,46 @@ function readRawBody(req: VercelRequest): Promise<string> {
   })
 }
 
+function normalizePublicKey(raw: string | undefined): string {
+  if (!raw) return ''
+  return raw.trim().replace(/\s+/g, '').toLowerCase()
+}
+
 function verifyDiscordRequest(rawBody: string, signature: string, timestamp: string, publicKey: string): boolean {
   if (!signature || !timestamp || !publicKey) return false
+  const pk = normalizePublicKey(publicKey)
+  const sig = signature.trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(pk)) {
+    console.error('discord verify: public key is not 64 hex chars', pk.length)
+    return false
+  }
+  if (!/^[0-9a-f]+$/.test(sig)) {
+    console.error('discord verify: signature not hex')
+    return false
+  }
   try {
     const key = createPublicKey({
       key: Buffer.concat([
         Buffer.from('302a300506032b6570032100', 'hex'),
-        Buffer.from(publicKey.trim(), 'hex'),
+        Buffer.from(pk, 'hex'),
       ]),
       format: 'der',
       type: 'spki',
     })
-    return verify(null, Buffer.from(timestamp + rawBody), key, Buffer.from(signature, 'hex'))
+    return verify(null, Buffer.from(timestamp + rawBody), key, Buffer.from(sig, 'hex'))
   } catch (err) {
     console.error('discord verify', err)
     return false
+  }
+}
+
+function keyStatus() {
+  const k1 = normalizePublicKey(process.env.DISCORD_PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY_BOT1)
+  const k2 = normalizePublicKey(process.env.DISCORD_PUBLIC_KEY_BOT2 || process.env.DISCORD_PUBLIC_KEY_STACKER)
+  return {
+    keepclipKey: k1.length === 64,
+    stackerKey: k2.length === 64,
+    keysEqual: k1.length === 64 && k2.length === 64 && k1 === k2,
   }
 }
 
@@ -206,13 +231,25 @@ async function lookupYourCode(ownerId: string, yourCode: string) {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const botHint = String(req.query.bot || '').toLowerCase()
+  const forceKeepclip = botHint === 'keepclip' || botHint === 'bot1' || botHint === '1'
+  const forceStacker = botHint === 'stacker' || botHint === 'bot2' || botHint === '2'
+
   if (req.method === 'GET') {
+    const ks = keyStatus()
     return res.status(200).json({
       ok: true,
       service: 'keepclip-discord-interactions',
       bots: ['keepclip', 'stacker'],
-      stackerAlsoUsesThisUrl: true,
-      hint: 'Both Discord apps can use this Interactions Endpoint URL',
+      mode: forceStacker ? 'stacker-only' : forceKeepclip ? 'keepclip-only' : 'dual',
+      keysConfigured: ks,
+      endpoints: {
+        shared: 'https://keepclip.vercel.app/api/interactions',
+        keepclipOnly: 'https://keepclip.vercel.app/api/keepclip-bot1',
+        stackerOnly: 'https://keepclip.vercel.app/api/keepclip-bot2',
+      },
+      hint:
+        'Bot1: /api/interactions or /api/keepclip-bot1. Bot2 Stacker: set Interaction Endpoint to /api/keepclip-bot2 (Stacker public key only).',
     })
   }
   if (req.method !== 'POST') return res.status(405).end()
@@ -225,21 +262,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).send('bad body')
   }
 
-  const keyBot1 = (process.env.DISCORD_PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY_BOT1 || '').trim()
-  const keyBot2 = (process.env.DISCORD_PUBLIC_KEY_BOT2 || process.env.DISCORD_PUBLIC_KEY_STACKER || '').trim()
+  const keyBot1 = normalizePublicKey(process.env.DISCORD_PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY_BOT1)
+  const keyBot2 = normalizePublicKey(process.env.DISCORD_PUBLIC_KEY_BOT2 || process.env.DISCORD_PUBLIC_KEY_STACKER)
   const signature = String(req.headers['x-signature-ed25519'] || '')
   const timestamp = String(req.headers['x-signature-timestamp'] || '')
 
-  if (!keyBot1 && !keyBot2) {
+  if (!signature || !timestamp) {
+    return res.status(401).send('missing signature headers')
+  }
+
+  if (forceStacker && !keyBot2) {
+    console.error('Stacker-only path but DISCORD_PUBLIC_KEY_BOT2 missing or invalid')
+    return res.status(500).send('stacker public key not configured')
+  }
+  if (forceKeepclip && !keyBot1) {
+    console.error('Keepclip-only path but DISCORD_PUBLIC_KEY missing or invalid')
+    return res.status(500).send('keepclip public key not configured')
+  }
+  if (!forceStacker && !forceKeepclip && !keyBot1 && !keyBot2) {
     console.error('DISCORD_PUBLIC_KEY / DISCORD_PUBLIC_KEY_BOT2 missing')
     return res.status(500).send('public key not configured')
   }
 
   let bot: 'keepclip' | 'stacker' | null = null
-  if (keyBot2 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot2)) bot = 'stacker'
-  else if (keyBot1 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot1)) bot = 'keepclip'
-  else {
-    console.error('invalid discord signature')
+
+  if (forceStacker) {
+    if (verifyDiscordRequest(rawBody, signature, timestamp, keyBot2)) bot = 'stacker'
+  } else if (forceKeepclip) {
+    if (verifyDiscordRequest(rawBody, signature, timestamp, keyBot1)) bot = 'keepclip'
+  } else {
+    // Shared: Bot1 first (preserve working verification), then Stacker
+    if (keyBot1 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot1)) bot = 'keepclip'
+    else if (keyBot2 && verifyDiscordRequest(rawBody, signature, timestamp, keyBot2)) bot = 'stacker'
+  }
+
+  if (!bot) {
+    console.error('invalid discord signature', {
+      forceStacker,
+      forceKeepclip,
+      hasKey1: keyBot1.length === 64,
+      hasKey2: keyBot2.length === 64,
+      keysEqual: keyBot1.length === 64 && keyBot1 === keyBot2,
+    })
     return res.status(401).send('invalid request signature')
   }
 
@@ -526,13 +590,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
     }
 
-    if (command === 'help' || root === 'keepclip') {
+    if (command === 'help' || !command) {
       return res.status(200).json(
         ephemeral(
-          '**Keepclip bot**\n' +
+          '**Keepclip commands**\n' +
             '`/keepclip connect` · `/keepclip verify` · `/keepclip disconnect`\n' +
-            '`/keepclip share yourcode:<code>` — Server 1\n' +
-            '`/keepclip yt_share your2code:<code>` — Server 2\n' +
+            '`/keepclip share yourcode:<code>` [username optional]\n' +
+            '`/keepclip yt_share your2code:<code>` [username optional]\n' +
             `S1: ${SITE}/share/kc/<code> · S2: ${SITE}/share/kc-yt/<code>`,
         ),
       )
