@@ -1,5 +1,9 @@
+import { useEffect, useState } from 'react'
 import { useStore } from '../../lib'
 import { Avatar } from '../../components/Brand'
+import { CloudBadge, CloudSwitchNav } from '../../components/CloudBadge'
+import { ensureCloudIdentity, type CloudUser } from '../../cloudIds'
+import { VERSION_LABEL } from '../../version'
 
 function hueFrom(name: string): number {
   let h = 0
@@ -9,6 +13,17 @@ function hueFrom(name: string): number {
 
 export function HomeView() {
   const { user } = useStore()
+  const [cloud, setCloud] = useState<CloudUser | null>(null)
+
+  useEffect(() => {
+    if (!user?.id) return
+    void ensureCloudIdentity({
+      userId: user.id,
+      displayName: user.displayName || user.email,
+      email: user.email,
+    }).then(setCloud)
+  }, [user?.id])
+
   if (!user) return null
   const t = user.tiktok
   const label = user.displayName || user.email || 'U'
@@ -17,15 +32,20 @@ export function HomeView() {
     <section className="view home-view">
       <header className="view-head">
         <div>
-          <p className="kicker">Private cloud</p>
+          <p className="kicker">Main Cloud · Server 1</p>
           <h1 className="view-title">Welcome back</h1>
           <p className="muted">
-            Your private cloud is ready. Paste TikTok / Instagram / Threads links in #link to save. TikTok
-            Connect (OAuth) is locked in V1 A1.4 — use Discord instead.
+            TikTok, Instagram &amp; Threads live here. YouTube &amp; friends chat are on{' '}
+            <a href="/yt-dashboard">Second Cloud</a>.
           </p>
+          <p className="fine dim">{VERSION_LABEL}</p>
         </div>
         <Avatar name={label} hue={hueFrom(label)} size={48} />
       </header>
+
+      <CloudSwitchNav active={1} />
+
+      <CloudBadge server={1} cloudId={cloud?.cloudId_s1} userId={user.id} />
 
       {t ? (
         <div className="profile-card glass">
@@ -45,10 +65,10 @@ export function HomeView() {
         </div>
       ) : (
         <div className="connect-card glass">
-          <h2>Connect your TikTok</h2>
+          <h2>Save public links</h2>
           <p className="muted">
-            TikTok Connect is locked in V1 A1.4 (connection issues). Saving public post links still works from
-            #link. Link Discord under Settings.
+            TikTok Connect OAuth is locked. Paste public TikTok / Instagram / Threads links in{' '}
+            <a href="#link">#link</a>. Link Discord under Settings.
           </p>
           <ConnectButton />
         </div>
@@ -61,6 +81,9 @@ export function HomeView() {
         <a className="btn btn-ghost" href="#saved">
           Open Saved
         </a>
+        <a className="btn btn-ghost" href="/yt-dashboard">
+          Second Cloud
+        </a>
         <a className="btn btn-ghost" href="/discord">
           Discord bot
         </a>
@@ -71,8 +94,8 @@ export function HomeView() {
 
 export function ConnectButton() {
   return (
-    <button type="button" className="btn btn-tiktok btn-lg" disabled title="Locked in V1 A1.4">
-      TikTok Connect locked (V1 A1.4)
+    <button type="button" className="btn btn-tiktok btn-lg" disabled title="Locked in A1.0.5">
+      TikTok Connect locked
     </button>
   )
 }
