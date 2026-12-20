@@ -35,11 +35,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 function authorized(req: VercelRequest): boolean {
   const secret = (process.env.DISCORD_BOT_API_SECRET || '').trim()
   const botToken = (process.env.DISCORD_BOT_TOKEN || '').trim()
+  const botToken2 = (
+    process.env.DISCORD_BOT_TOKEN_BOT2 ||
+    process.env.DISCORD_BOT_TOKEN2 ||
+    ''
+  ).trim()
   const auth = String(req.headers.authorization || '').trim()
   const q = typeof req.query.secret === 'string' ? req.query.secret.trim() : ''
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  // Reject placeholder strings people paste from docs
+  if (!bearer && !q) return false
+  if (/YOUR_|PLACEHOLDER|example/i.test(bearer) || /YOUR_|PLACEHOLDER|example/i.test(q)) return false
   if (secret && (bearer === secret || q === secret)) return true
   if (botToken && bearer === botToken) return true
+  if (botToken2 && bearer === botToken2) return true
   return false
 }
 
@@ -74,11 +83,11 @@ const KEEPCLIP_COMMANDS = [
   },
 ]
 
-/** Preferred over /xscc — Discord clients sometimes remap short names (e.g. toward /tts) */
+/** Stacker only — /fanselect type:xscc (replaces /xscc to avoid Discord /tts remap) */
 const STACKER_COMMANDS = [
   {
     name: 'fanselect',
-    description: 'Claim a fan role by type (preferred over /xscc)',
+    description: 'Claim a fan role by type',
     options: [
       {
         type: 3,
@@ -115,7 +124,8 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({
       ok: false,
       error: 'Unauthorized',
-      hint: 'Authorization: Bearer <DISCORD_BOT_API_SECRET or DISCORD_BOT_TOKEN>',
+      hint:
+        'Do NOT paste the words YOUR_DISCORD_BOT_API_SECRET. Copy the REAL bot token from Discord Developer Portal → Bot → Reset/Copy Token, or the value of DISCORD_BOT_TOKEN / DISCORD_BOT_TOKEN2 in Vercel.',
     })
   }
 
@@ -134,7 +144,7 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
   try {
     if (which === '1' || which === 'keepclip' || which === 'both' || which === 'all') {
       if (!token1) {
-        results.keepclip = { ok: false, error: 'DISCORD_BOT_TOKEN missing' }
+        results.keepclip = { ok: false, error: 'DISCORD_BOT_TOKEN missing on Vercel' }
       } else {
         const r = await putGuildCommands(client1, guildId, token1, KEEPCLIP_COMMANDS)
         results.keepclip = {
@@ -148,7 +158,7 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
 
     if (which === '2' || which === 'stacker' || which === 'both' || which === 'all') {
       if (!token2) {
-        results.stacker = { ok: false, error: 'DISCORD_BOT_TOKEN_BOT2 missing' }
+        results.stacker = { ok: false, error: 'DISCORD_BOT_TOKEN2 / DISCORD_BOT_TOKEN_BOT2 missing on Vercel' }
       } else {
         const r = await putGuildCommands(client2, guildId, token2, STACKER_COMMANDS)
         results.stacker = {
@@ -164,14 +174,7 @@ async function registerCommands(req: VercelRequest, res: VercelResponse) {
     return res.status(allOk ? 200 : 207).json({
       ok: allOk,
       registered: results,
-      note: 'Stacker: use /fanselect type:xscc (avoids /xscc → /tts client remaps)',
-      curl: {
-        both: 'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=both" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
-        keepclip:
-          'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=1" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
-        stacker:
-          'curl -X POST "https://keepclip.vercel.app/api/discord?action=register&bot=2" -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"',
-      },
+      note: 'Stacker commands: /fanselect type:xscc · /fanstacker · /help (no /xscc)',
     })
   } catch (err) {
     console.error('discord register', err)
