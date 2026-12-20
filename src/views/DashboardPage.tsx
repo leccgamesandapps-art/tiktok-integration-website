@@ -6,6 +6,7 @@ import { HomeView } from './dash/HomeView'
 import { LinkView, LinkResultView } from './dash/LinkView'
 import { SavedView, SavedDetailView } from './dash/SavedView'
 import { SettingsView } from './dash/SettingsView'
+import { VERSION_LABEL } from '../version'
 
 const NAV = [
   { id: 'home', label: 'Home', icon: <IconHome /> },
@@ -62,7 +63,6 @@ export function DashboardPage() {
     }
   }, [])
 
-  // Pull permanent cloud whenever dashboard opens while logged in
   useEffect(() => {
     if (!user) return
     void hydrateCloudFromRemote()
@@ -120,6 +120,7 @@ export function DashboardPage() {
       <div className="grain" aria-hidden />
       <aside className="dash-side">
         <Logo href="/" />
+        <p className="side-cloud-label">Main Cloud · S1</p>
         <nav className="dash-nav">
           {NAV.map((n) => (
             <a key={n.id} href={`#${n.id}`} className={section === n.id ? 'on' : ''}>
@@ -129,9 +130,13 @@ export function DashboardPage() {
             </a>
           ))}
         </nav>
+        <a className="side-cloud-link" href="/yt-dashboard">
+          Open Second Cloud →
+        </a>
         <div className="dash-user mono">
           {user.tiktok ? `@${user.tiktok.username}` : user.email}
         </div>
+        <p className="fine dim side-ver">{VERSION_LABEL}</p>
       </aside>
       <main className="dash-main" key={hash}>
         <DashErrorBoundary key={hash}>{view}</DashErrorBoundary>

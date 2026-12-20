@@ -1,0 +1,183 @@
+/* Dual cloud UI — V1 A1.0.5 */
+
+.cloud-badge {
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin: 12px 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.2));
+}
+
+.cloud-badge.cloud-main {
+  border-color: rgba(224, 80, 42, 0.35);
+  box-shadow: 0 0 0 1px rgba(224, 80, 42, 0.12);
+}
+
+.cloud-badge.cloud-second {
+  border-color: rgba(88, 101, 242, 0.4);
+  box-shadow: 0 0 0 1px rgba(88, 101, 242, 0.12);
+}
+
+.cloud-badge-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.cloud-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(224, 80, 42, 0.2);
+  color: #ffb39a;
+}
+
+.cloud-second .cloud-pill {
+  background: rgba(88, 101, 242, 0.25);
+  color: #c5cbff;
+}
+
+.cloud-server {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.cloud-id {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  word-break: break-all;
+}
+
+.cloud-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+
+.cloud-switch-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.cloud-switch-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cloud-switch-btn.on {
+  border-color: rgba(224, 80, 42, 0.55);
+  background: rgba(224, 80, 42, 0.12);
+}
+
+.cloud-switch-btn:nth-child(2).on {
+  border-color: rgba(88, 101, 242, 0.55);
+  background: rgba(88, 101, 242, 0.12);
+}
+
+.cloud-switch-label {
+  font-weight: 650;
+  font-size: 0.92rem;
+}
+
+.side-cloud-label {
+  margin: 8px 0 4px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.55;
+}
+
+.side-cloud-link {
+  display: block;
+  margin: 10px 12px;
+  font-size: 0.82rem;
+  color: #c5cbff;
+  text-decoration: none;
+}
+
+.side-cloud-link:hover {
+  text-decoration: underline;
+}
+
+.side-ver {
+  margin: 8px 12px 16px;
+  font-size: 0.65rem;
+}
+
+/* YT dashboard layout */
+.yt-dash .yt-top {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.yt-title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.yt-top-nav {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.yt-body {
+  padding: 16px 18px 32px;
+  max-width: 720px;
+}
+
+.yt-seg {
+  margin: 12px 0 16px;
+  flex-wrap: wrap;
+}
+
+.yt-textarea,
+.yt-input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  box-sizing: border-box;
+}
+
+.demo-users {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+
+.log-list {
+  margin-top: 12px;
+  padding-left: 18px;
+}
+
+@media (max-width: 720px) {
+  .cloud-switch {
+    grid-template-columns: 1fr;
+  }
+}

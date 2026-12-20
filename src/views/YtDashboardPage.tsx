@@ -1,86 +1,81 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Logo } from '../components/Brand'
+import { CloudBadge, CloudSwitchNav } from '../components/CloudBadge'
+import { ensureCloudIdentity, type CloudUser } from '../cloudIds'
+import { VERSION_LABEL } from '../version'
 
-type CloudUser = {
-  userId: string
-  displayName?: string | null
-  cloudId_s1?: string
-  cloudId_s2?: string
+/**
+ * Server 2 — Second Cloud (YouTube + friends + Your2Code).
+ * Prefer real Keepclip session (localStorage); fall back to two-user isolation test.
+ */
+function readSessionUser(): { userId: string; displayName: string; email?: string } | null {
+  try {
+    const raw = localStorage.getItem('kc_user') || localStorage.getItem('keepclip_user')
+    if (!raw) return null
+    const u = JSON.parse(raw)
+    const userId = String(u.id || u.userId || '').trim()
+    if (!userId) return null
+    return {
+      userId,
+      displayName: String(u.displayName || u.email || 'You'),
+      email: u.email ? String(u.email) : undefined,
+    }
+  } catch {
+    return null
+  }
 }
 
-const USERS = [
-  { userId: 'test_user_a', displayName: 'User A' },
-  { userId: 'test_user_b', displayName: 'User B' },
+const DEMO = [
+  { userId: 'test_user_a', displayName: 'Demo A' },
+  { userId: 'test_user_b', displayName: 'Demo B' },
 ]
 
-/** Server 2 — YouTube + friends + Your2Code (two-user test) */
 export function YtDashboardPage() {
-  const [tab, setTab] = useState<'youtube' | 'friends' | 'share' | 'cloud'>('cloud')
-  const [active, setActive] = useState(0)
+  const session = useMemo(() => readSessionUser(), [])
+  const [tab, setTab] = useState<'home' | 'youtube' | 'friends' | 'share'>('home')
+  const [demoIx, setDemoIx] = useState(0)
   const [ytUrl, setYtUrl] = useState('')
   const [msg, setMsg] = useState('')
   const [log, setLog] = useState<string[]>([])
   const [your2, setYour2] = useState('')
-  const [cloud, setCloud] = useState<Record<string, CloudUser>>({})
+  const [cloud, setCloud] = useState<CloudUser | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const me = USERS[active]
-  const sharePathExample = '/share/kc-yt/{sharecode}'
+  const active = session || DEMO[demoIx]
 
   useEffect(() => {
-    void ensureCloud(USERS[0].userId, USERS[0].displayName)
-    void ensureCloud(USERS[1].userId, USERS[1].displayName)
-  }, [])
+    void loadCloud()
+  }, [active.userId])
 
-  async function ensureCloud(userId: string, displayName: string) {
-    try {
-      const res = await fetch('/api/cloud/get?action=ensure', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, displayName }),
-      })
-      const j = await res.json()
-      if (j.ok && j.user) {
-        setCloud((c) => ({ ...c, [userId]: j.user }))
-        return
-      }
-    } catch {
-      /* fall through */
-    }
-    setCloud((c) => ({
-      ...c,
-      [userId]: {
-        userId,
-        displayName,
-        cloudId_s1: 'kc1_local_' + userId.slice(-4),
-        cloudId_s2: 'kc2_local_' + userId.slice(-4),
-      },
-    }))
+  async function loadCloud() {
+    setBusy(true)
+    const u = await ensureCloudIdentity({
+      userId: active.userId,
+      displayName: active.displayName,
+      email: 'email' in active ? active.email : null,
+    })
+    setCloud(u)
+    setBusy(false)
   }
 
   const sharePreview = useMemo(() => {
     if (!your2.trim()) return ''
-    return 'Discord: /keepclip yt_share your2code:' + your2
+    return '/keepclip yt_share your2code:' + your2
   }, [your2])
 
   return (
-    <div className="dash">
-      <header
-        className="dash-top"
-        style={{ display: 'flex', gap: 16, alignItems: 'center', padding: 16, flexWrap: 'wrap' }}
-      >
+    <div className="page dash yt-dash">
+      <div className="grain" aria-hidden />
+      <header className="yt-top">
         <Logo href="/" />
         <div>
-          <p className="kicker" style={{ margin: 0 }}>
-            Server 2 · Secret cloud
-          </p>
-          <h1 style={{ margin: 0, fontSize: '1.25rem' }}>
-            YouTube & Friends
-          </h1>
+          <p className="kicker">Second Cloud · Server 2</p>
+          <h1 className="yt-title">YouTube &amp; Friends</h1>
+          <p className="fine dim">{VERSION_LABEL}</p>
         </div>
-        <nav style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <a className="btn btn-sm btn-ghost" href="/dashboard">
-            Server 1
+        <nav className="yt-top-nav">
+          <a className="btn btn-sm btn-ghost" href="/dashboard#home">
+            Main Cloud
           </a>
           <a className="btn btn-sm btn-ghost" href="/start">
             Account
@@ -88,168 +83,160 @@ export function YtDashboardPage() {
         </nav>
       </header>
 
-      <div style={{ padding: '0 16px 12px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {USERS.map((u, i) => (
-          <button
-            key={u.userId}
-            type="button"
-            className={'btn btn-sm ' + (active === i ? 'btn-accent' : 'btn-ghost')}
-            onClick={() => setActive(i)}
-          >
-            {u.displayName}
-            {cloud[u.userId]?.cloudId_s2 ? (
-              <span className="fine dim" style={{ marginLeft: 6 }}>
-                {cloud[u.userId].cloudId_s2}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <div className="yt-body">
+        <CloudSwitchNav active={2} />
 
-      <div className="seg" style={{ margin: '0 16px 16px', flexWrap: 'wrap' }}>
-        <button type="button" className={tab === 'cloud' ? 'on' : ''} onClick={() => setTab('cloud')}>
-          Cloud IDs
-        </button>
-        <button type="button" className={tab === 'youtube' ? 'on' : ''} onClick={() => setTab('youtube')}>
-          YouTube
-        </button>
-        <button type="button" className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')}>
-          Friends chat
-        </button>
-        <button type="button" className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>
-          Your2Code
-        </button>
-      </div>
+        <CloudBadge server={2} cloudId={cloud?.cloudId_s2} userId={active.userId} />
 
-      <main style={{ padding: 16, maxWidth: 720 }}>
-        {tab === 'cloud' && (
-          <section className="view">
-            <p className="muted">
-              Two test identities. Each gets cloudId_s1 (dashboard) and cloudId_s2 (this page). Switch users above
-              to test isolation.
-            </p>
-            <div style={{ display: 'grid', gap: 12 }}>
-              {USERS.map((u) => {
-                const c = cloud[u.userId]
-                return (
-                  <div key={u.userId} style={{ border: '1px solid #333', borderRadius: 12, padding: 12 }}>
-                    <strong>{u.displayName}</strong>
-                    <p className="fine mono dim">userId: {u.userId}</p>
-                    <p className="fine mono">S1: {c?.cloudId_s1 || '…'}</p>
-                    <p className="fine mono">S2: {c?.cloudId_s2 || '…'}</p>
-                  </div>
-                )
-              })}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ink"
-              style={{ marginTop: 12 }}
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                Promise.all([
-                  ensureCloud(USERS[0].userId, USERS[0].displayName),
-                  ensureCloud(USERS[1].userId, USERS[1].displayName),
-                ]).finally(() => setBusy(false))
-              }}
-            >
-              {busy ? 'Refreshing…' : 'Refresh cloud IDs'}
-            </button>
-          </section>
-        )}
-
-        {tab === 'youtube' && (
-          <section className="view">
-            <p className="muted">
-              Active: <strong>{me.displayName}</strong> · Server 2 only
-            </p>
-            <form
-              className="linkbar"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!ytUrl.trim()) return
-                setLog((L) => [`[${me.displayName}] YouTube: ${ytUrl.trim()}`, ...L].slice(0, 30))
-                setYtUrl('')
-              }}
-            >
-              <input
-                value={ytUrl}
-                onChange={(e) => setYtUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=… or youtu.be/…"
-                inputMode="url"
-              />
-              <button type="submit" className="btn btn-accent">
-                Queue
+        {!session && (
+          <div className="demo-users">
+            <p className="fine muted">No login session — demo isolation (two users)</p>
+            {DEMO.map((u, i) => (
+              <button
+                key={u.userId}
+                type="button"
+                className={'btn btn-sm ' + (demoIx === i ? 'btn-accent' : 'btn-ghost')}
+                onClick={() => setDemoIx(i)}
+              >
+                {u.displayName}
               </button>
-            </form>
-            <ul className="fine">
-              {log
-                .filter((l) => l.includes('YouTube'))
-                .map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-            </ul>
-          </section>
+            ))}
+          </div>
         )}
 
-        {tab === 'friends' && (
-          <section className="view">
-            <p className="muted">
-              Chat as <strong>{me.displayName}</strong> (local log for two-user test)
-            </p>
-            <textarea
-              value={msg}
-              onChange={(e) => setMsg(e.target.value)}
-              rows={3}
-              style={{ width: '100%', borderRadius: 12, padding: 12 }}
-              placeholder="Message…"
-            />
-            <button
-              type="button"
-              className="btn btn-accent"
-              style={{ marginTop: 8 }}
-              onClick={() => {
-                if (!msg.trim()) return
-                setLog((L) => [`[${me.displayName}] ${msg.trim()}`, ...L].slice(0, 40))
-                setMsg('')
-              }}
-            >
-              Send
-            </button>
-            <div style={{ marginTop: 16 }}>
-              {log
-                .filter((l) => !l.includes('YouTube'))
-                .map((line, i) => (
-                  <p key={i} className="fine">
-                    {line}
-                  </p>
-                ))}
-            </div>
-          </section>
+        {session && (
+          <p className="fine muted">
+            Signed in as <strong>{session.displayName}</strong> · Second Cloud only
+          </p>
         )}
 
-        {tab === 'share' && (
-          <section className="view">
-            <p className="muted">
-              Your2Code for Server 2. Active: <strong>{me.displayName}</strong>
-            </p>
-            <p className="fine mono">{sharePathExample}</p>
-            <label className="fine">
-              Your2Code
-              <input
-                value={your2}
-                onChange={(e) =>
-                  setYour2(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32))
-                }
-                placeholder="e.g. cast24"
-                style={{ display: 'block', width: '100%', marginTop: 6, padding: 10, borderRadius: 10 }}
+        <div className="seg yt-seg">
+          <button type="button" className={tab === 'home' ? 'on' : ''} onClick={() => setTab('home')}>
+            Overview
+          </button>
+          <button type="button" className={tab === 'youtube' ? 'on' : ''} onClick={() => setTab('youtube')}>
+            YouTube
+          </button>
+          <button type="button" className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')}>
+            Friends
+          </button>
+          <button type="button" className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>
+            Your2Code
+          </button>
+        </div>
+
+        <main className="yt-main">
+          {tab === 'home' && (
+            <section className="view">
+              <h2 className="view-title" style={{ fontSize: '1.15rem' }}>
+                Second Cloud
+              </h2>
+              <p className="muted">
+                Separated from Main Cloud. Clips from TikTok / Instagram / Threads stay on{' '}
+                <a href="/dashboard">Server 1</a>. This space is YouTube queues, friends chat, and Your2Code
+                for Discord <code>/keepclip yt_share</code>.
+              </p>
+              <button type="button" className="btn btn-ink" disabled={busy} onClick={() => void loadCloud()}>
+                {busy ? 'Refreshing…' : 'Refresh cloud ID'}
+              </button>
+              <p className="fine mono dim" style={{ marginTop: 12 }}>
+                S1 (reference): {cloud?.cloudId_s1 || '…'}
+              </p>
+            </section>
+          )}
+
+          {tab === 'youtube' && (
+            <section className="view">
+              <p className="muted">
+                Queue as <strong>{active.displayName}</strong>
+              </p>
+              <form
+                className="linkbar"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!ytUrl.trim()) return
+                  setLog((L) => [`[${active.displayName}] YT ${ytUrl.trim()}`, ...L].slice(0, 30))
+                  setYtUrl('')
+                }}
+              >
+                <input
+                  value={ytUrl}
+                  onChange={(e) => setYtUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=…"
+                  inputMode="url"
+                />
+                <button type="submit" className="btn btn-accent">
+                  Queue
+                </button>
+              </form>
+              <ul className="fine log-list">
+                {log
+                  .filter((l) => l.includes('YT '))
+                  .map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+              </ul>
+            </section>
+          )}
+
+          {tab === 'friends' && (
+            <section className="view">
+              <p className="muted">
+                Chat as <strong>{active.displayName}</strong> (local log; server sync later)
+              </p>
+              <textarea
+                value={msg}
+                onChange={(e) => setMsg(e.target.value)}
+                rows={3}
+                className="yt-textarea"
+                placeholder="Message…"
               />
-            </label>
-            <p className="fine dim">{sharePreview}</p>
-          </section>
-        )}
-      </main>
+              <button
+                type="button"
+                className="btn btn-accent"
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  if (!msg.trim()) return
+                  setLog((L) => [`[${active.displayName}] ${msg.trim()}`, ...L].slice(0, 40))
+                  setMsg('')
+                }}
+              >
+                Send
+              </button>
+              <div style={{ marginTop: 16 }}>
+                {log
+                  .filter((l) => !l.includes('YT '))
+                  .map((line, i) => (
+                    <p key={i} className="fine">
+                      {line}
+                    </p>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          {tab === 'share' && (
+            <section className="view">
+              <p className="muted">
+                Your2Code · <strong>{active.displayName}</strong> · path{' '}
+                <code className="mono">/share/kc-yt/&lt;code&gt;</code>
+              </p>
+              <label className="fine">
+                Your2Code
+                <input
+                  value={your2}
+                  onChange={(e) =>
+                    setYour2(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32))
+                  }
+                  placeholder="e.g. cast24"
+                  className="yt-input"
+                />
+              </label>
+              <p className="fine dim mono">{sharePreview || 'Enter a code'}</p>
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   )
 }
