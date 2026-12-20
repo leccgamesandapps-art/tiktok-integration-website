@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react'
 import { useStore } from '../../lib'
 import { Avatar } from '../../components/Brand'
 import { CloudBadge, CloudSwitchNav } from '../../components/CloudBadge'
-import { ensureCloudIdentity, type CloudUser } from '../../cloudIds'
 import { VERSION_LABEL } from '../../version'
 
 function hueFrom(name: string): number {
@@ -13,30 +11,19 @@ function hueFrom(name: string): number {
 
 export function HomeView() {
   const { user, saved } = useStore()
-  const [cloud, setCloud] = useState<CloudUser | null>(null)
-
-  useEffect(() => {
-    if (!user?.id) return
-    void ensureCloudIdentity({
-      userId: user.id,
-      displayName: user.displayName || user.email,
-      email: user.email,
-    }).then(setCloud)
-  }, [user?.id])
-
   if (!user) return null
-  const label = user.displayName || user.email || 'U'
+  const label = user.displayName || user.email || 'You'
   const count = saved?.length ?? 0
 
   return (
     <section className="view home-view official-dash-home">
       <header className="view-head">
         <div>
-          <p className="kicker">Main Cloud · Server 1</p>
+          <p className="kicker">Cloud 1 · Main</p>
           <h1 className="view-title">Welcome back</h1>
           <p className="muted home-sub">
-            Archive public <strong>TikTok</strong>, <strong>Instagram</strong>, and <strong>Threads</strong> here.
-            YouTube and friends chat are on <a href="/yt-dashboard">Second Cloud</a>.
+            Signed in as <strong>{label}</strong>. Archive public TikTok, Instagram, and Threads here. YouTube &
+            friends are on <a href="/yt-dashboard">Cloud 2</a>.
           </p>
           <p className="fine dim">{VERSION_LABEL}</p>
         </div>
@@ -44,13 +31,13 @@ export function HomeView() {
       </header>
 
       <CloudSwitchNav active={1} />
-      <CloudBadge server={1} cloudId={cloud?.cloudId_s1} userId={user.id} />
+      <CloudBadge server={1} accountName={label} />
 
       <div className="home-stats">
         <div className="home-stat">
           <span className="label">Saved</span>
           <span className="value">{count}</span>
-          <span className="hint">Main Cloud items</span>
+          <span className="hint">{label} · Cloud 1</span>
         </div>
         <div className="home-stat">
           <span className="label">Sources</span>
@@ -71,8 +58,8 @@ export function HomeView() {
       <div className="connect-card glass">
         <h2>Save a public link</h2>
         <p className="muted">
-          Paste a TikTok, Instagram, or Threads URL in <a href="#link">#link</a>. Preview media, then save into
-          Main Cloud. Link Discord under Settings for <code className="mono">/keepclip share</code>.
+          Paste TikTok, Instagram, or Threads in <a href="#link">#link</a>. Switch clouds anytime from{' '}
+          <a href="#settings">Settings</a> or the Cloud 1 / Cloud 2 control above.
         </p>
         <div className="quick-links">
           <a className="btn btn-accent" href="#link">
@@ -82,7 +69,7 @@ export function HomeView() {
             Open Saved
           </a>
           <a className="btn btn-ghost" href="/yt-dashboard">
-            Second Cloud
+            Cloud 2
           </a>
           <a className="btn btn-ghost" href="#settings">
             Settings

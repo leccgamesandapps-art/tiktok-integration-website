@@ -1,30 +1,26 @@
-import { VERSION_LABEL } from '../version'
-
 type Props = {
   server: 1 | 2
-  cloudId?: string | null
-  userId?: string | null
+  /** Display name only — never show raw Keepclip ID or random cloud codes */
+  accountName?: string | null
 }
 
-export function CloudBadge({ server, cloudId, userId }: Props) {
+export function CloudBadge({ server, accountName }: Props) {
   const isMain = server === 1
+  const name = (accountName || 'You').trim() || 'You'
   return (
     <div className={'cloud-badge ' + (isMain ? 'cloud-main' : 'cloud-second')}>
       <div className="cloud-badge-top">
-        <span className="cloud-pill">{isMain ? 'Main Cloud' : 'Second Cloud'}</span>
-        <span className="cloud-server">Server {server}</span>
+        <span className="cloud-pill">{isMain ? 'Cloud 1' : 'Cloud 2'}</span>
+        <span className="cloud-server">{isMain ? 'Main · clips' : 'Second · YT & chat'}</span>
       </div>
-      {cloudId ? (
-        <p className="cloud-id mono">{cloudId}</p>
-      ) : (
-        <p className="cloud-id dim">Resolving cloud…</p>
-      )}
-      {userId ? (
-        <p className="fine dim mono">
-          {userId}_{isMain ? 'Cloud1' : 'Cloud2'}
-        </p>
-      ) : null}
-      <p className="fine dim">{VERSION_LABEL}</p>
+      <p className="cloud-id">
+        {name} · Cloud {server}
+      </p>
+      <p className="fine dim">
+        {isMain
+          ? 'TikTok, Instagram & Threads — private to your account'
+          : 'YouTube & friends — private to your account'}
+      </p>
     </div>
   )
 }
@@ -37,16 +33,16 @@ export function CloudSwitchNav({ active }: { active: 1 | 2 }) {
         className={'cloud-switch-btn' + (active === 1 ? ' on' : '')}
         aria-current={active === 1 ? 'page' : undefined}
       >
-        <span className="cloud-switch-label">Main Cloud</span>
-        <span className="fine dim">S1 · clips</span>
+        <span className="cloud-switch-label">Cloud 1</span>
+        <span className="fine dim">Main · clips</span>
       </a>
       <a
         href="/yt-dashboard"
         className={'cloud-switch-btn' + (active === 2 ? ' on' : '')}
         aria-current={active === 2 ? 'page' : undefined}
       >
-        <span className="cloud-switch-label">Second Cloud</span>
-        <span className="fine dim">S2 · YT + chat</span>
+        <span className="cloud-switch-label">Cloud 2</span>
+        <span className="fine dim">Second · YT + chat</span>
       </a>
     </div>
   )

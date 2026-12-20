@@ -1,40 +1,41 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Logo } from '../components/Brand'
 import { CloudBadge, CloudSwitchNav } from '../components/CloudBadge'
-import { ensureCloudIdentity, type CloudUser } from '../cloudIds'
 import { VERSION_LABEL } from '../version'
 
-/** Read Keepclip session written by the main app store. */
 function readSessionUser(): { userId: string; displayName: string; email?: string } | null {
   try {
-    const keys = ['kc_user', 'keepclip_user', 'kc:user', 'keepclip:session']
-    for (const k of keys) {
+    const rawVault = localStorage.getItem('keepclip.v1') || localStorage.getItem('kc.vault')
+    // Prefer store key used by lib.ts
+    for (const k of ['keepclip.v1', 'kc.vault', 'kc_user', 'keepclip_user']) {
       const raw = localStorage.getItem(k)
       if (!raw) continue
-      const u = JSON.parse(raw)
-      const userId = String(u.id || u.userId || '').trim()
-      if (!userId) continue
-      return {
-        userId,
-        displayName: String(u.displayName || u.email || 'You'),
-        email: u.email ? String(u.email) : undefined,
-      }
-    }
-    // lib store often mirrors under a compound key
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i) || ''
-      if (!/user|session|keepclip|kc/i.test(key)) continue
       try {
-        const u = JSON.parse(localStorage.getItem(key) || '{}')
-        if (u && (u.id || u.userId) && (u.email || u.displayName)) {
+        const parsed = JSON.parse(raw)
+        // vault shape: { sessionUserId, accounts }
+        if (parsed.sessionUserId && parsed.accounts) {
+          const acc =
+            Object.values(parsed.accounts as Record<string, { user?: { id: string; displayName?: string; email?: string } }>).find(
+              (a) => a?.user?.id === parsed.sessionUserId,
+            ) || Object.values(parsed.accounts as Record<string, { user?: { id: string; displayName?: string; email?: string } }>)[0]
+          const u = acc?.user
+          if (u?.id) {
+            return {
+              userId: u.id,
+              displayName: String(u.displayName || u.email || 'You'),
+              email: u.email ? String(u.email) : undefined,
+            }
+          }
+        }
+        if (parsed.id || parsed.userId) {
           return {
-            userId: String(u.id || u.userId),
-            displayName: String(u.displayName || u.email),
-            email: u.email ? String(u.email) : undefined,
+            userId: String(parsed.id || parsed.userId),
+            displayName: String(parsed.displayName || parsed.email || 'You'),
+            email: parsed.email ? String(parsed.email) : undefined,
           }
         }
       } catch {
-        /* next */
+        /* next key */
       }
     }
   } catch {
@@ -45,30 +46,21 @@ function readSessionUser(): { userId: string; displayName: string; email?: strin
 
 export function YtDashboardPage() {
   const session = useMemo(() => readSessionUser(), [])
-  const [tab, setTab] = useState<'home' | 'youtube' | 'friends' | 'share'>('home')
+  const [tab, setTab] = useState<'home' | 'youtube' | 'friends' | 'share' | 'settings'>('home')
   const [ytUrl, setYtUrl] = useState('')
   const [msg, setMsg] = useState('')
   const [log, setLog] = useState<string[]>([])
   const [your2, setYour2] = useState('')
-  const [cloud, setCloud] = useState<CloudUser | null>(null)
-  const [busy, setBusy] = useState(false)
 
+  // Auth gate: no account → start
   useEffect(() => {
-    if (!session) return
-    void loadCloud()
-  }, [session?.userId])
-
-  async function loadCloud() {
-    if (!session) return
-    setBusy(true)
-    const u = await ensureCloudIdentity({
-      userId: session.userId,
-      displayName: session.displayName,
-      email: session.email,
-    })
-    setCloud(u)
-    setBusy(false)
-  }
+    if (session) return
+    const t = setTimeout(() => {
+      if (readSessionUser()) return
+      location.replace('/start#signin')
+    }, 500)
+    return () => clearTimeout(t)
+  }, [session])
 
   const sharePreview = useMemo(() => {
     if (!your2.trim()) return ''
@@ -79,21 +71,10 @@ export function YtDashboardPage() {
     return (
       <div className="page dash yt-dash official">
         <div className="grain" aria-hidden />
-        <header className="yt-top">
-          <Logo href="/" />
-          <div>
-            <p className="kicker">Second Cloud · Server 2</p>
-            <h1 className="yt-title">YouTube &amp; Friends</h1>
-          </div>
-        </header>
-        <div className="yt-body">
-          <CloudSwitchNav active={2} />
+        <div className="yt-body" style={{ paddingTop: 48 }}>
           <div className="official-empty">
-            <h2>Sign in to open Second Cloud</h2>
-            <p className="muted">
-              Second Cloud is part of your Keepclip account — YouTube queues, friends chat, and Your2Code. No demo
-              users. Log in to continue.
-            </p>
+            <h2>Sign in required</h2>
+            <p className="muted">Cloud 2 is only available after you register or log in on Keepclip.</p>
             <div className="hero-actions">
               <a className="btn btn-accent" href="/start#signin">
                 Log in
@@ -101,16 +82,14 @@ export function YtDashboardPage() {
               <a className="btn btn-ghost" href="/start#signup">
                 Create account
               </a>
-              <a className="btn btn-ghost" href="/dashboard">
-                Main Cloud
-              </a>
             </div>
-            <p className="fine dim">{VERSION_LABEL}</p>
           </div>
         </div>
       </div>
     )
   }
+
+  const name = session.displayName
 
   return (
     <div className="page dash yt-dash official">
@@ -118,13 +97,13 @@ export function YtDashboardPage() {
       <header className="yt-top">
         <Logo href="/" />
         <div>
-          <p className="kicker">Second Cloud · Server 2</p>
+          <p className="kicker">Cloud 2 · Second</p>
           <h1 className="yt-title">YouTube &amp; Friends</h1>
           <p className="fine dim">{VERSION_LABEL}</p>
         </div>
         <nav className="yt-top-nav">
-          <a className="btn btn-sm btn-ghost" href="/dashboard#home">
-            Main Cloud
+          <a className="btn btn-sm btn-ink" href="/dashboard#home">
+            Cloud 1
           </a>
           <a className="btn btn-sm btn-ghost" href="/start">
             Account
@@ -134,10 +113,10 @@ export function YtDashboardPage() {
 
       <div className="yt-body">
         <CloudSwitchNav active={2} />
-        <CloudBadge server={2} cloudId={cloud?.cloudId_s2} userId={session.userId} />
+        <CloudBadge server={2} accountName={name} />
 
         <p className="session-line fine">
-          Signed in as <strong>{session.displayName}</strong>
+          Signed in as <strong>{name}</strong>
         </p>
 
         <div className="seg yt-seg">
@@ -153,31 +132,27 @@ export function YtDashboardPage() {
           <button type="button" className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>
             Your2Code
           </button>
+          <button type="button" className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>
+            Settings
+          </button>
         </div>
 
         <main className="yt-main">
           {tab === 'home' && (
             <section className="view">
               <h2 className="view-title" style={{ fontSize: '1.35rem', maxWidth: 'none' }}>
-                Second Cloud
+                {name} · Cloud 2
               </h2>
               <p className="muted">
-                Separated from Main Cloud. TikTok / Instagram / Threads stay on{' '}
-                <a href="/dashboard">Server 1</a>. Here: YouTube queues, friends chat, and Your2Code for{' '}
-                <code className="mono">/keepclip yt_share</code>.
-              </p>
-              <button type="button" className="btn btn-ink" disabled={busy} onClick={() => void loadCloud()}>
-                {busy ? 'Refreshing…' : 'Refresh cloud ID'}
-              </button>
-              <p className="fine mono dim" style={{ marginTop: 12 }}>
-                Main Cloud ref: {cloud?.cloudId_s1 || '…'}
+                Private Second Cloud. Clips from TikTok / Instagram / Threads stay on{' '}
+                <a href="/dashboard">Cloud 1</a>. Discord: <code className="mono">/keepclip yt_share</code>.
               </p>
             </section>
           )}
 
           {tab === 'youtube' && (
             <section className="view">
-              <p className="muted">Queue a public YouTube link for your Second Cloud.</p>
+              <p className="muted">Queue a public YouTube link for Cloud 2.</p>
               <form
                 className="linkbar"
                 onSubmit={(e) => {
@@ -209,7 +184,7 @@ export function YtDashboardPage() {
 
           {tab === 'friends' && (
             <section className="view">
-              <p className="muted">Messages stay in your Second Cloud session on this device until server sync ships.</p>
+              <p className="muted">Friends chat for Cloud 2 (device session until server sync).</p>
               <textarea
                 value={msg}
                 onChange={(e) => setMsg(e.target.value)}
@@ -223,7 +198,7 @@ export function YtDashboardPage() {
                 style={{ marginTop: 8 }}
                 onClick={() => {
                   if (!msg.trim()) return
-                  setLog((L) => [`${session.displayName}: ${msg.trim()}`, ...L].slice(0, 40))
+                  setLog((L) => [`${name}: ${msg.trim()}`, ...L].slice(0, 40))
                   setMsg('')
                 }}
               >
@@ -244,7 +219,7 @@ export function YtDashboardPage() {
           {tab === 'share' && (
             <section className="view">
               <p className="muted">
-                Your2Code for Server 2 · path <code className="mono">/share/kc-yt/&lt;code&gt;</code>
+                Your2Code · <code className="mono">/share/kc-yt/&lt;code&gt;</code>
               </p>
               <label className="fine">
                 Your2Code
@@ -258,6 +233,31 @@ export function YtDashboardPage() {
                 />
               </label>
               <p className="fine dim mono">{sharePreview || 'Enter a code to preview Discord usage'}</p>
+            </section>
+          )}
+
+          {tab === 'settings' && (
+            <section className="view">
+              <h2 className="view-title" style={{ fontSize: '1.35rem', maxWidth: 'none' }}>
+                Cloud 2 settings
+              </h2>
+              <p className="muted">
+                Account name on the front: <strong>{name}</strong>. Keepclip ID stays hidden for safety.
+              </p>
+              <div className="panel" style={{ padding: 16, marginTop: 12 }}>
+                <p className="fine">
+                  <strong>{name} · Cloud 1</strong> — Main (clips)
+                </p>
+                <p className="fine">
+                  <strong>{name} · Cloud 2</strong> — Second (this page)
+                </p>
+                <a className="btn btn-ink" style={{ marginTop: 14 }} href="/dashboard#settings">
+                  Switch to Cloud 1 settings
+                </a>
+                <a className="btn btn-ghost" style={{ marginTop: 8, marginLeft: 8 }} href="/dashboard#home">
+                  Open Cloud 1
+                </a>
+              </div>
             </section>
           )}
         </main>
