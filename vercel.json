@@ -19,6 +19,21 @@
       "source": "/share/:code",
       "destination": "/share.html?server=kc&code=:code",
       "permanent": false
+    },
+    {
+      "source": "/yt-dashbroad",
+      "destination": "/yt-dashboard",
+      "permanent": true
+    },
+    {
+      "source": "/yt-dashbroad.html",
+      "destination": "/yt-dashboard",
+      "permanent": true
+    },
+    {
+      "source": "/yt-dashboard.html",
+      "destination": "/yt-dashboard",
+      "permanent": false
     }
   ],
   "rewrites": [

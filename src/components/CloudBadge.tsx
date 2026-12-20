@@ -1,3 +1,5 @@
+import { touchCloudHandshake } from '../sessionNext'
+
 type Props = {
   server: 1 | 2
   /** Display name only — never show raw Keepclip ID or random cloud codes */
@@ -40,6 +42,7 @@ export function CloudSwitchNav({ active }: { active: 1 | 2 }) {
         href="/yt-dashboard"
         className={'cloud-switch-btn' + (active === 2 ? ' on' : '')}
         aria-current={active === 2 ? 'page' : undefined}
+        onClick={() => touchCloudHandshake()}
       >
         <span className="cloud-switch-label">Cloud 2</span>
         <span className="fine dim">Second · YT + chat</span>
