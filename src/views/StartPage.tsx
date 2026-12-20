@@ -8,6 +8,7 @@ import { Logo } from '../components/Brand'
 import { IconArrow, IconBack, IconCheck, IconNote } from '../components/Icons'
 import { Modal } from '../components/Modal'
 import { actions, go, useHash, useStore } from '../lib'
+import { consumeNextPath } from '../sessionNext'
 
 type Mode = 'signup' | 'signin' | 'connect'
 
@@ -30,7 +31,7 @@ export function StartPage() {
       try {
         sessionStorage.removeItem('kc.redirecting')
       } catch {}
-      location.replace('/dashboard#home')
+      location.replace(consumeNextPath('/dashboard#home'))
     }, 50)
     return () => clearTimeout(t)
   }, [user, isTikTok, isRecovery])
@@ -42,7 +43,7 @@ export function StartPage() {
   if (user && !isTikTok && !isRecovery) {
     return (
       <div className="page start" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
-        <p className="muted mono">Opening dashboard…</p>
+        <p className="muted mono">Opening your cloud…</p>
       </div>
     )
   }
@@ -126,7 +127,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
           return
         }
       }
-      location.href = '/dashboard#home'
+      location.href = consumeNextPath('/dashboard#home')
     } catch {
       setErr({ pw: 'Something went wrong. Try again.' })
       setBusy(false)
@@ -216,7 +217,7 @@ function EmailForm({ mode }: { mode: 'signup' | 'signin' }) {
             className="btn btn-ink"
             onClick={() => {
               setAuthReveal(null)
-              location.href = '/dashboard#home'
+              location.href = consumeNextPath('/dashboard#home')
             }}
           >
             I saved it — continue
