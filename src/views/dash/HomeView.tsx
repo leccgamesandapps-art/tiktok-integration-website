@@ -12,7 +12,7 @@ function hueFrom(name: string): number {
 }
 
 export function HomeView() {
-  const { user } = useStore()
+  const { user, saved } = useStore()
   const [cloud, setCloud] = useState<CloudUser | null>(null)
 
   useEffect(() => {
@@ -25,68 +25,69 @@ export function HomeView() {
   }, [user?.id])
 
   if (!user) return null
-  const t = user.tiktok
   const label = user.displayName || user.email || 'U'
+  const count = saved?.length ?? 0
 
   return (
-    <section className="view home-view">
+    <section className="view home-view official-dash-home">
       <header className="view-head">
         <div>
           <p className="kicker">Main Cloud · Server 1</p>
           <h1 className="view-title">Welcome back</h1>
-          <p className="muted">
-            TikTok, Instagram &amp; Threads live here. YouTube &amp; friends chat are on{' '}
-            <a href="/yt-dashboard">Second Cloud</a>.
+          <p className="muted home-sub">
+            Archive public <strong>TikTok</strong>, <strong>Instagram</strong>, and <strong>Threads</strong> here.
+            YouTube and friends chat are on <a href="/yt-dashboard">Second Cloud</a>.
           </p>
           <p className="fine dim">{VERSION_LABEL}</p>
         </div>
-        <Avatar name={label} hue={hueFrom(label)} size={48} />
+        <Avatar name={label} hue={hueFrom(label)} size={52} />
       </header>
 
       <CloudSwitchNav active={1} />
-
       <CloudBadge server={1} cloudId={cloud?.cloudId_s1} userId={user.id} />
 
-      {t ? (
-        <div className="profile-card glass">
-          <div className="profile-row">
-            <Avatar
-              name={t.displayName || t.username || t.name || 'TT'}
-              hue={typeof t.avatarHue === 'number' ? t.avatarHue : hueFrom(t.username || 'tt')}
-              size={56}
-            />
-            <div>
-              <strong>{t.displayName || t.name || t.username}</strong>
-              <p className="fine dim">@{t.username}</p>
-              <span className="hint">TikTok profile (legacy)</span>
-            </div>
-          </div>
-          {t.bio ? <p className="muted">{t.bio}</p> : null}
+      <div className="home-stats">
+        <div className="home-stat">
+          <span className="label">Saved</span>
+          <span className="value">{count}</span>
+          <span className="hint">Main Cloud items</span>
         </div>
-      ) : (
-        <div className="connect-card glass">
-          <h2>Save public links</h2>
-          <p className="muted">
-            TikTok Connect OAuth is locked. Paste public TikTok / Instagram / Threads links in{' '}
-            <a href="#link">#link</a>. Link Discord under Settings.
-          </p>
-          <ConnectButton />
+        <div className="home-stat">
+          <span className="label">Sources</span>
+          <span className="value" style={{ fontSize: '1.15rem' }}>
+            TT · IG · TH
+          </span>
+          <span className="hint">Link tab</span>
         </div>
-      )}
+        <div className="home-stat">
+          <span className="label">Discord</span>
+          <span className="value" style={{ fontSize: '1.15rem' }}>
+            Share
+          </span>
+          <span className="hint">YourCode</span>
+        </div>
+      </div>
 
-      <div className="quick-links">
-        <a className="btn btn-accent" href="#link">
-          Save a link
-        </a>
-        <a className="btn btn-ghost" href="#saved">
-          Open Saved
-        </a>
-        <a className="btn btn-ghost" href="/yt-dashboard">
-          Second Cloud
-        </a>
-        <a className="btn btn-ghost" href="/discord">
-          Discord bot
-        </a>
+      <div className="connect-card glass">
+        <h2>Save a public link</h2>
+        <p className="muted">
+          Paste a TikTok, Instagram, or Threads URL in <a href="#link">#link</a>. Preview media, then save into
+          Main Cloud. Link Discord under Settings for <code className="mono">/keepclip share</code>.
+        </p>
+        <div className="quick-links">
+          <a className="btn btn-accent" href="#link">
+            Open Link
+          </a>
+          <a className="btn btn-ghost" href="#saved">
+            Open Saved
+          </a>
+          <a className="btn btn-ghost" href="/yt-dashboard">
+            Second Cloud
+          </a>
+          <a className="btn btn-ghost" href="#settings">
+            Settings
+          </a>
+        </div>
       </div>
     </section>
   )
@@ -94,7 +95,7 @@ export function HomeView() {
 
 export function ConnectButton() {
   return (
-    <button type="button" className="btn btn-tiktok btn-lg" disabled title="Locked in A1.0.5">
+    <button type="button" className="btn btn-tiktok btn-lg" disabled title="Locked">
       TikTok Connect locked
     </button>
   )
