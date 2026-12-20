@@ -1,46 +1,86 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Logo } from '../components/Brand'
 import { CloudBadge, CloudSwitchNav } from '../components/CloudBadge'
-import { useStore } from '../lib'
+import { peekStore, useStore, type User } from '../lib'
 import { VERSION_LABEL } from '../version'
 
-/**
- * Cloud 2 — same account session as Cloud 1 (lib.ts vault: keepclip.cloud.v3).
- */
+const VAULT_KEY = 'keepclip.cloud.v3'
+const LEGACY_KEYS = ['keepclip.cloud.v2', 'keepclip.preview.v1', 'keepclip.cloud.v1']
+
+/** Synchronous read of the same vault Cloud 1 uses — no second login. */
+function readUserFromVault(): User | null {
+  // Live in-memory store (same JS world after hydrate)
+  const live = peekStore().user
+  if (live) return live
+
+  try {
+    for (const key of [VAULT_KEY, ...LEGACY_KEYS]) {
+      const raw = localStorage.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw)
+      if (parsed?.version === 3 && parsed.sessionUserId && parsed.accounts) {
+        const acc = parsed.accounts[parsed.sessionUserId]
+        if (acc?.user) return acc.user as User
+      }
+      // legacy single-user shape
+      if (parsed?.user?.id) return parsed.user as User
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
 export function YtDashboardPage() {
-  const { user } = useStore()
+  const store = useStore()
+  const [user, setUser] = useState<User | null>(() => store.user || readUserFromVault())
   const [tab, setTab] = useState<'home' | 'youtube' | 'friends' | 'share' | 'settings'>('home')
   const [ytUrl, setYtUrl] = useState('')
   const [msg, setMsg] = useState('')
   const [log, setLog] = useState<string[]>([])
   const [your2, setYour2] = useState('')
-  const [ready, setReady] = useState(false)
+  const [phase, setPhase] = useState<'checking' | 'ok' | 'need-auth'>('checking')
 
+  // Keep in sync with store + one re-read of localStorage (handshake from Cloud 1)
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), 200)
-    return () => clearTimeout(t)
-  }, [])
-
-  useEffect(() => {
-    if (!ready) return
-    if (user) return
-    if (sessionStorage.getItem('kc.redirecting') === '1') return
-    sessionStorage.setItem('kc.redirecting', '1')
-    const t = setTimeout(() => {
+    const fromStore = store.user || peekStore().user
+    const fromVault = readUserFromVault()
+    const u = fromStore || fromVault
+    if (u) {
+      setUser(u)
+      setPhase('ok')
       try {
-        sessionStorage.removeItem('kc.redirecting')
+        sessionStorage.setItem('kc_cloud2_ok', '1')
+        sessionStorage.removeItem('kc_next')
       } catch {}
-      if (!useStore().user) location.replace('/start#signin')
-    }, 400)
+      return
+    }
+    // brief wait for vault hydrate on slow devices
+    const t = window.setTimeout(() => {
+      const again = peekStore().user || readUserFromVault()
+      if (again) {
+        setUser(again)
+        setPhase('ok')
+      } else {
+        setPhase('need-auth')
+      }
+    }, 350)
     return () => clearTimeout(t)
-  }, [ready, user])
+  }, [store.user])
+
+  useEffect(() => {
+    if (phase !== 'need-auth') return
+    try {
+      sessionStorage.setItem('kc_next', '/yt-dashboard')
+    } catch {}
+  }, [phase])
 
   const sharePreview = useMemo(() => {
     if (!your2.trim()) return ''
     return '/keepclip yt_share your2code:' + your2
   }, [your2])
 
-  if (!ready || !user) {
+  if (phase === 'checking') {
     return (
       <div className="page dash yt-dash official">
         <div className="grain" aria-hidden />
@@ -48,7 +88,39 @@ export function YtDashboardPage() {
           className="yt-body"
           style={{ paddingTop: 48, display: 'grid', placeItems: 'center', minHeight: '60vh' }}
         >
-          <p className="muted mono">Checking account…</p>
+          <p className="muted mono">Opening Cloud 2…</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (phase === 'need-auth' || !user) {
+    return (
+      <div className="page dash yt-dash official">
+        <div className="grain" aria-hidden />
+        <div className="yt-body" style={{ paddingTop: 48 }}>
+          <div className="official-empty">
+            <h2>Sign in required</h2>
+            <p className="muted">
+              Cloud 2 uses the same Keepclip account as Cloud 1. Log in once on Start — then both clouds work.
+            </p>
+            <div className="hero-actions">
+              <a
+                className="btn btn-accent"
+                href="/start#signin"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem('kc_next', '/yt-dashboard')
+                  } catch {}
+                }}
+              >
+                Log in
+              </a>
+              <a className="btn btn-ghost" href="/dashboard#home">
+                Cloud 1
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -109,8 +181,8 @@ export function YtDashboardPage() {
                 {name} · Cloud 2
               </h2>
               <p className="muted">
-                Same Keepclip account as Cloud 1. TikTok / Instagram / Threads stay on{' '}
-                <a href="/dashboard">Cloud 1</a>. Discord: <code className="mono">/keepclip yt_share</code>.
+                Same Keepclip login as Cloud 1. Clips stay on <a href="/dashboard">Cloud 1</a>. Discord:{' '}
+                <code className="mono">/keepclip yt_share</code>.
               </p>
             </section>
           )}
@@ -149,7 +221,7 @@ export function YtDashboardPage() {
 
           {tab === 'friends' && (
             <section className="view">
-              <p className="muted">Friends chat for Cloud 2 (device session until server sync).</p>
+              <p className="muted">Friends chat for Cloud 2.</p>
               <textarea
                 value={msg}
                 onChange={(e) => setMsg(e.target.value)}
@@ -207,7 +279,7 @@ export function YtDashboardPage() {
                 Cloud 2 settings
               </h2>
               <p className="muted">
-                Account name: <strong>{name}</strong>. Keepclip ID stays private. Same login as Cloud 1.
+                Account: <strong>{name}</strong>. One session for both clouds.
               </p>
               <div className="panel" style={{ padding: 16, marginTop: 12 }}>
                 <p className="fine">
