@@ -1,17 +1,10 @@
-import { useEffect, useState, type FormEvent, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Avatar } from '../../components/Brand'
 import { IconLogout } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../components/Toast'
-import {
-  actions,
-  fmtCount,
-  fmtDate,
-  useStore,
-  otpauthUrl,
-  totpQrImageUrl,
-  verifyTotpCode,
-} from '../../lib'
+import { actions, fmtCount, fmtDate, useStore } from '../../lib'
+import { otpauthUrl, totpQrImageUrl, verifyTotp } from '../../totp'
 import { ConnectButton } from './HomeView'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -33,7 +26,6 @@ export function SettingsView() {
   const [secret, setSecret] = useState<string | null>(null)
   const [verifyCode, setVerifyCode] = useState('')
   const [busy, setBusy] = useState(false)
-  const [showBackup, setShowBackup] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -116,7 +108,7 @@ export function SettingsView() {
             <strong>
               {accountLabel} · Cloud 2
             </strong>
-            <div className="fine dim">Second · YouTube &amp; friends — switch →</div>
+            <div className="fine dim">Second · YouTube & friends — switch →</div>
           </a>
         </div>
         <a className="btn btn-ink" style={{ marginTop: 14 }} href="/yt-dashboard">
@@ -167,7 +159,15 @@ export function SettingsView() {
       </div>
 
       <div className="panel" style={{ marginTop: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
           <h2 style={{ margin: 0 }}>Discord</h2>
           <span className={`badge ${discord?.linked ? '' : 'badge-warn'}`}>
             {discord === null ? '…' : discord.linked ? 'Connected' : 'Not connected'}
@@ -219,18 +219,20 @@ export function SettingsView() {
             style={{ width: 180, height: 180, margin: '12px 0' }}
           />
           <form
-            onSubmit={(e: FormEvent) => {
+            onSubmit={async (e: FormEvent) => {
               e.preventDefault()
               setBusy(true)
-              const ok = verifyTotpCode(secret, verifyCode)
-              setBusy(false)
-              if (!ok) {
-                toast('Invalid code')
-                return
+              try {
+                const ok = await actions.confirmTotp(verifyCode)
+                if (!ok) {
+                  toast('Invalid code')
+                  return
+                }
+                toast('Authenticator connected')
+                cancelSetup()
+              } finally {
+                setBusy(false)
               }
-              actions.confirmTotpSetup(secret)
-              toast('Authenticator connected')
-              cancelSetup()
             }}
           >
             <input
