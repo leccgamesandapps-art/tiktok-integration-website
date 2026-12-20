@@ -4,7 +4,7 @@ import { IconLogout } from '../../components/Icons'
 import { Modal } from '../../components/Modal'
 import { toast } from '../../components/Toast'
 import { actions, fmtCount, fmtDate, useStore } from '../../lib'
-import { otpauthUrl, totpQrImageUrl, verifyTotp } from '../../totp'
+import { otpauthUrl, totpQrImageUrl } from '../../totp'
 import { ConnectButton } from './HomeView'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
