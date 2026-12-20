@@ -1,136 +1,215 @@
-/* Dual cloud UI — V1 A1.0.5 */
+/* ============================================================
+   Dual cloud UI — Keepclip V1 A1.0.5
+   Matches paper / ink / accent system (not washed gray cards)
+   ============================================================ */
 
-.cloud-badge {
-  border-radius: 16px;
-  padding: 14px 16px;
-  margin: 12px 0 18px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.2));
-}
-
-.cloud-badge.cloud-main {
-  border-color: rgba(224, 80, 42, 0.35);
-  box-shadow: 0 0 0 1px rgba(224, 80, 42, 0.12);
-}
-
-.cloud-badge.cloud-second {
-  border-color: rgba(88, 101, 242, 0.4);
-  box-shadow: 0 0 0 1px rgba(88, 101, 242, 0.12);
-}
-
-.cloud-badge-top {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
-}
-
-.cloud-pill {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(224, 80, 42, 0.2);
-  color: #ffb39a;
-}
-
-.cloud-second .cloud-pill {
-  background: rgba(88, 101, 242, 0.25);
-  color: #c5cbff;
-}
-
-.cloud-server {
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-.cloud-id {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-  word-break: break-all;
-}
-
+/* ---- Segmented cloud switch (Main | Second) ---- */
 .cloud-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 8px 0 4px;
+  gap: 0;
+  margin: 4px 0 16px;
+  padding: 4px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  border: 1.5px solid var(--rule);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .cloud-switch-btn {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
   text-decoration: none;
-  color: inherit;
-  transition: border-color 0.15s, background 0.15s;
+  color: var(--ink-2);
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .cloud-switch-btn:hover {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 
 .cloud-switch-btn.on {
-  border-color: rgba(224, 80, 42, 0.55);
-  background: rgba(224, 80, 42, 0.12);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow:
+    0 1px 0 rgba(29, 26, 22, 0.06),
+    0 10px 24px -14px rgba(29, 26, 22, 0.45);
+}
+
+.cloud-switch-btn.on .cloud-switch-label {
+  color: var(--ink);
+}
+
+.cloud-switch-btn:first-child.on {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -2px;
 }
 
 .cloud-switch-btn:nth-child(2).on {
-  border-color: rgba(88, 101, 242, 0.55);
-  background: rgba(88, 101, 242, 0.12);
+  outline: 2px solid color-mix(in srgb, #4b5fd4 50%, transparent);
+  outline-offset: -2px;
 }
 
 .cloud-switch-label {
-  font-weight: 650;
-  font-size: 0.92rem;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
-.side-cloud-label {
-  margin: 8px 0 4px;
-  font-size: 0.7rem;
+.cloud-switch-btn .fine {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+
+/* ---- Identity card (cloud id badge) ---- */
+.cloud-badge {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 16px 18px 14px;
+  margin: 0 0 18px;
+  background: var(--card);
+  border: 1.5px solid var(--rule);
+  box-shadow: var(--shadow);
+}
+
+.cloud-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: var(--accent);
+}
+
+.cloud-badge.cloud-second::before {
+  background: linear-gradient(180deg, #5b6cf0, #3d4bc4);
+}
+
+.cloud-badge-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding-left: 6px;
+}
+
+.cloud-pill {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  opacity: 0.55;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--card));
+  color: var(--accent-ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.cloud-second .cloud-pill {
+  background: color-mix(in srgb, #5b6cf0 14%, var(--card));
+  color: #2f3a9e;
+  border-color: color-mix(in srgb, #5b6cf0 30%, transparent);
+}
+
+.cloud-server {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+
+.cloud-id {
+  margin: 0;
+  padding-left: 6px;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-all;
+  line-height: 1.35;
+}
+
+.cloud-badge .fine {
+  margin: 6px 0 0;
+  padding-left: 6px;
+  font-size: 0.75rem;
+}
+
+/* ---- Sidebar cloud chrome ---- */
+.side-cloud-label {
+  margin: 10px 14px 6px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent-ink);
 }
 
 .side-cloud-link {
-  display: block;
-  margin: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 12px 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
   font-size: 0.82rem;
-  color: #c5cbff;
+  font-weight: 600;
+  color: #2f3a9e;
   text-decoration: none;
+  background: color-mix(in srgb, #5b6cf0 10%, transparent);
+  border: 1px solid color-mix(in srgb, #5b6cf0 22%, transparent);
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .side-cloud-link:hover {
-  text-decoration: underline;
+  background: color-mix(in srgb, #5b6cf0 18%, transparent);
+  border-color: color-mix(in srgb, #5b6cf0 40%, transparent);
 }
 
 .side-ver {
-  margin: 8px 12px 16px;
-  font-size: 0.65rem;
+  margin: 6px 14px 18px;
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-3);
 }
 
-/* YT dashboard layout */
+/* ---- YT / Second Cloud page shell ---- */
+.yt-dash {
+  min-height: 100vh;
+  background:
+    radial-gradient(800px 380px at 100% 0%, rgba(91, 108, 240, 0.09), transparent 55%),
+    radial-gradient(600px 320px at 0% 30%, rgba(224, 80, 42, 0.05), transparent 50%),
+    var(--paper);
+}
+
 .yt-dash .yt-top {
   display: flex;
   gap: 16px;
   align-items: flex-start;
-  padding: 16px 18px;
+  padding: 18px 20px 16px;
   flex-wrap: wrap;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1.5px solid var(--rule);
+  background: color-mix(in srgb, var(--card) 65%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 .yt-title {
-  margin: 0;
-  font-size: 1.25rem;
+  margin: 2px 0 0;
+  font-size: clamp(1.35rem, 4vw, 1.75rem);
+  letter-spacing: -0.03em;
 }
 
 .yt-top-nav {
@@ -138,29 +217,65 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .yt-body {
-  padding: 16px 18px 32px;
-  max-width: 720px;
+  padding: 20px 18px 48px;
+  max-width: 680px;
+  margin: 0 auto;
 }
 
+.yt-seg.seg,
 .yt-seg {
-  margin: 12px 0 16px;
-  flex-wrap: wrap;
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 18px;
+  padding: 4px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 5%, var(--paper));
+  border: 1.5px solid var(--rule);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.yt-seg button {
+  flex: 1 0 auto;
+  min-width: max-content;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.88rem;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.yt-seg button.on {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 6px 16px -10px rgba(29, 26, 22, 0.5);
 }
 
 .yt-textarea,
 .yt-input {
   display: block;
   width: 100%;
-  margin-top: 6px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.25);
-  color: inherit;
-  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--rule);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.yt-textarea:focus,
+.yt-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--rule));
 }
 
 .demo-users {
@@ -168,16 +283,69 @@
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-  margin: 8px 0 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1.5px dashed var(--rule);
+}
+
+.demo-users .fine {
+  flex: 1 1 100%;
+  margin: 0 0 4px;
 }
 
 .log-list {
-  margin-top: 12px;
+  margin-top: 14px;
   padding-left: 18px;
+  color: var(--ink-2);
+}
+
+/* Home view quick links spacing */
+.home-view .quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.home-view .view-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.home-view .connect-card,
+.home-view .profile-card {
+  border-radius: 18px;
+  padding: 18px;
+  border: 1.5px solid var(--rule);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.home-view .connect-card h2 {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
 }
 
 @media (max-width: 720px) {
   .cloud-switch {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .yt-top {
+    padding: 14px 14px 12px;
+  }
+
+  .yt-body {
+    padding: 16px 14px 40px;
+  }
+
+  /* Mobile dash: hide cramped side meta if side becomes top bar */
+  .side-ver {
+    display: none;
   }
 }
