@@ -1,59 +1,20 @@
 {
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "framework": "vite",
   "cleanUrls": true,
   "trailingSlash": false,
-  "redirects": [
-    {
-      "source": "/share/kc/:code",
-      "destination": "/share.html?server=kc&code=:code",
-      "permanent": false
-    },
-    {
-      "source": "/share/kc-yt/:code",
-      "destination": "/share.html?server=kc-yt&code=:code",
-      "permanent": false
-    },
-    {
-      "source": "/share/:code",
-      "destination": "/share.html?server=kc&code=:code",
-      "permanent": false
-    },
-    {
-      "source": "/yt-dashbroad",
-      "destination": "/yt-dashboard",
-      "permanent": true
-    },
-    {
-      "source": "/yt-dashbroad.html",
-      "destination": "/yt-dashboard",
-      "permanent": true
-    },
-    {
-      "source": "/yt-dashboard.html",
-      "destination": "/yt-dashboard",
-      "permanent": false
-    }
-  ],
   "rewrites": [
+    { "source": "/api/bot1", "destination": "/api/interactions?bot=keepclip" },
+    { "source": "/api/bot2", "destination": "/api/interactions?bot=stacker" },
     { "source": "/api/keepclip-bot1", "destination": "/api/interactions?bot=keepclip" },
     { "source": "/api/keepclip-bot2", "destination": "/api/interactions?bot=stacker" },
-    { "source": "/start", "destination": "/start.html" },
-    { "source": "/start/", "destination": "/start.html" },
+    { "source": "/share/:code", "destination": "/share.html?code=:code" },
+    { "source": "/yt-dashbroad", "destination": "/yt-dashboard.html" },
+    { "source": "/yt-dashbroad.html", "destination": "/yt-dashboard.html" },
     { "source": "/dashboard", "destination": "/dashboard.html" },
-    { "source": "/dashboard/", "destination": "/dashboard.html" },
     { "source": "/yt-dashboard", "destination": "/yt-dashboard.html" },
-    { "source": "/yt-dashboard/", "destination": "/yt-dashboard.html" },
-    { "source": "/admin", "destination": "/admin.html" },
-    { "source": "/admin/", "destination": "/admin.html" },
-    { "source": "/discord", "destination": "/discord.html" },
-    { "source": "/discord/", "destination": "/discord.html" },
+    { "source": "/settings", "destination": "/settings.html" },
+    { "source": "/start", "destination": "/start.html" },
+    { "source": "/home", "destination": "/home.html" },
     { "source": "/docs", "destination": "/docs.html" },
-    { "source": "/docs/", "destination": "/docs.html" },
-    { "source": "/share", "destination": "/share.html" },
-    { "source": "/safety", "destination": "/safety/index.html" },
-    { "source": "/safety/", "destination": "/safety/index.html" },
-    { "source": "/index", "destination": "/index.html" }
+    { "source": "/discord", "destination": "/discord.html" }
   ]
 }

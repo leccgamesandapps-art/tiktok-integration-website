@@ -1,25 +1,11 @@
 {
   "name": "keepclip",
+  "version": "1.0.0",
   "private": true,
-  "version": "1.0.4-officialA1",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
-  },
+  "description": "Keepclip V1 A1.0.0 B1.0.0 — dual-cloud clip archive",
+  "engines": { "node": ">=18" },
   "dependencies": {
     "@vercel/blob": "^0.27.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
-  },
-  "devDependencies": {
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@vercel/node": "^5.3.0",
-    "@vitejs/plugin-react": "^4.4.1",
-    "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "tweetnacl": "^1.0.3"
   }
 }

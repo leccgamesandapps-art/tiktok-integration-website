@@ -1,21 +1,6 @@
-# Dependencies
 node_modules/
-
-# Build
-dist/
-.vite/
-
-# Environment & secrets — NEVER commit real keys
+.vercel/
 .env
 .env.local
-.env.*.local
-secrets/
-*.secret
-.secrets
-
-# OS / editor
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
 *.log
+.DS_Store

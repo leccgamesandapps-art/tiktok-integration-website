@@ -1,38 +1,22 @@
-# Keepclip — V1 A1.4 B1.0
+# Keepclip V1 A1.0.0 · B1.0.0
 
-Private media archive + Discord bots.
+Fresh reset of Keepclip.
 
-- **Server 1 (A1.4):** `/dashboard` — TikTok / Instagram / Threads link save + Discord link
-- **Server 2 (B1.0):** `/yt-dashboard` — YouTube + friends chat scaffold
-- **Site:** https://keepclip.vercel.app
+- **A1.0.0** `dashboard.html` — TikTok / Instagram / Threads → Cloud 1 → YourCode
+- **B1.0.0** `yt-dashboard.html` — YouTube → Cloud 2 → YourYTCode
 
-## Discord architecture (important)
+## Account
 
-Slash commands use **HTTP Interactions** on Vercel (`/api/interactions`).
+`start.html` → register/login → session → `dashboard` + `yt-dashboard`.  
+Logout in `settings.html` → session cleared → `start.html`.
 
-This is **not** a Discord Gateway bot process. The bot will **not** show a permanent green “Online” presence. That is expected on serverless. Commands still work when Discord POSTs interactions to your endpoint.
+## Env (Vercel)
 
-**Interaction Endpoint URL (both apps):**
-```
-https://keepclip.vercel.app/api/interactions
-```
+Uses existing: `DISCORD_*`, `CLOUD_READ_WRITE_TOKEN`, blob store.
 
-Register commands (after env vars are set):
-```bash
-curl -X POST "https://keepclip.vercel.app/api/discord?action=register" \
-  -H "Authorization: Bearer $DISCORD_BOT_API_SECRET"
-```
+## Preserve
 
-## Environment (Vercel)
+Blob users:
 
-Required: `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID`,
-`DISCORD_PUBLIC_KEY_BOT2`, `DISCORD_BOT_TOKEN_BOT2`, `DISCORD_CLIENT_ID_BOT2`,
-`CLOUD_READ_WRITE_TOKEN` (or Blob token).
-
-Recommended: `DISCORD_BOT_API_SECRET`, `SESSION_SECRET`.
-
-TikTok OAuth Connect is **locked** in A1.4. Link-save for TikTok posts still uses `/api/tiktok/resolve`.
-
-## Hobby plan limit
-
-Vercel Hobby allows **max 12** serverless functions. Keep API routes under that limit.
+- `1daf4af3-b4e8-45c3-8349-4b1b342908e0`
+- `27e4886e-e9cf-4e7d-8640-a08b81b5be86`
