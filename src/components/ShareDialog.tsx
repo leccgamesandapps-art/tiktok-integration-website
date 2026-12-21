@@ -3,6 +3,21 @@ import { Modal } from './Modal'
 import { toast } from './Toast'
 import { useStore, type SavedVideo } from '../lib'
 
+const VERCEL_ORIGIN = 'https://keepclip.vercel.app'
+const DUCKDNS_ORIGIN = 'https://keepclip.duckdns.org'
+
+function dualShareLinks(code: string) {
+  const c = (code || '').trim().toLowerCase()
+  if (!c) return null
+  const path = `/share/${c}`
+  const origin = typeof location !== 'undefined' ? location.origin : VERCEL_ORIGIN
+  return {
+    current: `${origin}${path}`,
+    vercel: `${VERCEL_ORIGIN}${path}`,
+    duckdns: `${DUCKDNS_ORIGIN}${path}`,
+  }
+}
+
 /** Permanent YourCode + Share URL for Discord / public view. */
 export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onClose: () => void }) {
   const { user } = useStore()
@@ -70,73 +85,78 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
     permanentPlayUrl: video.permanentPlayUrl,
     permanentCoverUrl: video.permanentCoverUrl,
     link: video.link,
-    ownerDisplayName: user.displayName || user.email || video.username,
-    ownerDiscordUsername: discordName || undefined,
+    ownerDisplayName: user.displayName || user.email || '',
+    ownerDiscordUsername: discordName || '',
   })
 
   const saveYourCode = async () => {
     const code = yourCode.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
     if (code.length < 3) {
-      setErr('YourCode needs at least 3 letters or numbers')
+      setErr('YourCode needs at least 3 characters')
       return
     }
     setBusy(true)
     setErr('')
     setSuccessMsg('')
     try {
-      const res = await fetch('/api/share?action=set-yourcode', {
+      const r = await fetch('/api/share?action=set-yourcode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...snap(), yourCode: code }),
       })
-      const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save YourCode')
+      const data = await r.json()
+      if (!data?.ok) {
+        setErr(data?.error || 'Could not save YourCode')
+        setBusy(false)
+        return
+      }
       setPermanent(true)
       setChanging(false)
-      setSavedYour(data.yourCode)
-      setYourCode(data.yourCode)
-      if (data.shareUrl) {
-        setShareUrl(data.shareUrl)
-        setShareCode(data.shareCode || '')
-      }
-      toast(`YourCode “${data.yourCode}” saved permanently`)
-      setSuccessMsg(`Permanent. Share link ready. Discord: /keepclip share yourcode:${data.yourCode}`)
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save YourCode')
+      setSavedYour(data.yourCode || code)
+      setYourCode(data.yourCode || code)
+      if (data.shareCode) setShareCode(data.shareCode)
+      if (data.shareUrl) setShareUrl(data.shareUrl)
+      setSuccessMsg('YourCode saved permanently')
+      toast('YourCode saved')
+    } catch {
+      setErr('Network error saving YourCode')
     }
     setBusy(false)
   }
 
   const removePermanent = async () => {
     if (!savedYour) return
-    if (!confirm(`Remove permanent YourCode “${savedYour}” and its share link?`)) return
     setBusy(true)
     setErr('')
     try {
-      const res = await fetch('/api/share?action=remove-yourcode', {
+      const r = await fetch('/api/share?action=remove-yourcode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ownerId: user.id, videoId: video.videoId, yourCode: savedYour }),
       })
-      const data = await res.json()
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not remove')
+      const data = await r.json()
+      if (!data?.ok) {
+        setErr(data?.error || 'Could not remove')
+        setBusy(false)
+        return
+      }
       setPermanent(false)
       setSavedYour('')
       setYourCode('')
       setShareUrl('')
       setShareCode('')
-      setChanging(false)
-      toast('YourCode and share link removed')
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Remove failed')
+      setSuccessMsg('YourCode and share link removed')
+      toast('Removed')
+    } catch {
+      setErr('Network error')
     }
     setBusy(false)
   }
 
   return (
-    <Modal open onClose={onClose} title="Share">
+    <Modal open onClose={onClose} title="Share · YourCode">
       <p className="muted fine">
-        Saving a YourCode makes it <strong>permanent</strong> for this item and creates a public share link.
+        Permanent YourCode is unique per item on your account. Share links work on both domains.
       </p>
 
       <div style={{ marginTop: 12, fontSize: '0.85rem' }}>
@@ -156,28 +176,57 @@ export function ShareDialog({ video, onClose }: { video: SavedVideo | null; onCl
           <p className="mono" style={{ fontSize: '1.25rem', letterSpacing: '0.06em', marginTop: 8 }}>
             {savedYour}
           </p>
-          {shareUrl && (
-            <div className="actions" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-              <input className="search mono" readOnly value={shareUrl} style={{ flex: 1, minWidth: 140 }} />
-              <button
-                type="button"
-                className="btn btn-sm btn-ink"
-                onClick={() => {
-                  void navigator.clipboard.writeText(shareUrl)
-                  toast('Share link copied')
-                }}
-              >
-                Copy link
-              </button>
-              <a className="btn btn-sm btn-ghost" href={shareUrl} target="_blank" rel="noopener noreferrer">
-                Open
-              </a>
-            </div>
-          )}
-          {shareCode && <p className="fine mono dim">sharecode: {shareCode}</p>}
+          {(shareCode || shareUrl) &&
+            (() => {
+              const links =
+                dualShareLinks(shareCode) ||
+                ({
+                  current: shareUrl,
+                  vercel: shareUrl.includes('duckdns')
+                    ? shareUrl.replace('keepclip.duckdns.org', 'keepclip.vercel.app')
+                    : shareUrl,
+                  duckdns: shareUrl.includes('vercel.app')
+                    ? shareUrl.replace('keepclip.vercel.app', 'keepclip.duckdns.org')
+                    : shareUrl,
+                })
+              return (
+                <div style={{ marginTop: 10 }}>
+                  <p className="fine dim" style={{ marginBottom: 6 }}>
+                    Share links (same code · both domains)
+                  </p>
+                  {[
+                    { label: 'This site', href: links.current },
+                    { label: 'vercel.app', href: links.vercel },
+                    { label: 'duckdns.org', href: links.duckdns },
+                  ]
+                    .filter((row, i, arr) => arr.findIndex((x) => x.href === row.href) === i)
+                    .map((row) => (
+                      <div key={row.label} className="actions" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                        <span className="fine dim" style={{ minWidth: 72 }}>
+                          {row.label}
+                        </span>
+                        <input className="search mono" readOnly value={row.href} style={{ flex: 1, minWidth: 140 }} />
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ink"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(row.href)
+                            toast('Copied ' + row.label)
+                          }}
+                        >
+                          Copy
+                        </button>
+                        <a className="btn btn-sm btn-ghost" href={row.href} target="_blank" rel="noopener noreferrer">
+                          Open
+                        </a>
+                      </div>
+                    ))}
+                  {shareCode && <p className="fine mono dim">sharecode: {shareCode}</p>}
+                </div>
+              )
+            })()}
           <p className="fine muted" style={{ marginTop: 8 }}>
-            Discord:{' '}
-            <code className="mono">/keepclip share yourcode:{savedYour}</code>
+            Discord: <code className="mono">/keepclip share yourcode:{savedYour}</code>
           </p>
           <div className="actions" style={{ marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setChanging(true)}>
