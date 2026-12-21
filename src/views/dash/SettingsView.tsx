@@ -202,7 +202,12 @@ export function SettingsView() {
           type="button"
           className="btn btn-ghost"
           onClick={() => {
-            actions.signOut()
+            actions.logout()
+            try {
+              sessionStorage.removeItem('kc_next')
+              sessionStorage.removeItem('kc_cloud2_ok')
+              sessionStorage.removeItem('kc.redirecting')
+            } catch {}
             location.href = '/start#signin'
           }}
         >
