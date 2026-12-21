@@ -1,3 +1,4 @@
-module.exports = async function (_req, res) {
-  res.status(200).json({ bot: 2, name: 'Keepclip Stacker', commands: ['fanselect', 'help'] });
+module.exports = function (req, res) {
+  req.query = { ...(req.query || {}), bot: 'stacker' };
+  return require('../../interactions.js')(req, res);
 };
