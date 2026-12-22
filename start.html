@@ -9,16 +9,14 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="top">
-    <a class="brand" href="/"><span class="mark">K</span> Keepclip</a>
-  </div>
+  <div class="top"><a class="brand" href="/"><span class="mark">K</span> Keepclip</a></div>
   <div class="card" style="max-width:420px;margin:24px auto">
     <div class="tabs">
       <a href="#signup" data-mode="signup">Sign up</a>
       <a href="#signin" data-mode="signin">Log in</a>
     </div>
     <h1 id="title">Create account</h1>
-    <p class="muted" id="sub">One Keepclip account unlocks Cloud 1 and Cloud 2.</p>
+    <p class="muted" id="sub">One account for the Keepclip cloud.</p>
     <form id="form">
       <label id="nameField">Name<input name="name" autocomplete="name" placeholder="Your name"/></label>
       <label>Email<input name="email" type="email" required autocomplete="email" placeholder="you@email.com"/></label>
@@ -30,12 +28,7 @@
 </div>
 <script>
 (function(){
-  if (KC.getUser()) {
-    const next = sessionStorage.getItem('kc_next') || '/home.html';
-    sessionStorage.removeItem('kc_next');
-    location.replace(next);
-    return;
-  }
+  if (KC.getUser()) { location.replace('/dashboard.html#home'); return; }
   const form = document.getElementById('form');
   const err = document.getElementById('err');
   const nameField = document.getElementById('nameField');
@@ -43,7 +36,7 @@
   function paint(){
     const m = mode();
     document.getElementById('title').textContent = m==='signin' ? 'Welcome back' : 'Create account';
-    document.getElementById('sub').textContent = m==='signin' ? 'Log in to open your clouds.' : 'One account for Cloud 1 and Cloud 2.';
+    document.getElementById('sub').textContent = m==='signin' ? 'Log in to open your cloud.' : 'One account for all platforms.';
     nameField.classList.toggle('hidden', m==='signin');
     document.querySelectorAll('[data-mode]').forEach(a=>a.classList.toggle('on', a.dataset.mode===m));
   }
@@ -56,9 +49,7 @@
       ? KC.register(fd.get('name'), fd.get('email'), fd.get('password'))
       : KC.login(fd.get('email'), fd.get('password'));
     if (!r.ok) { err.textContent = r.error; err.classList.remove('hidden'); return; }
-    const next = sessionStorage.getItem('kc_next') || '/home.html';
-    sessionStorage.removeItem('kc_next');
-    location.href = next;
+    location.href = '/dashboard.html#home';
   });
 })();
 </script>
