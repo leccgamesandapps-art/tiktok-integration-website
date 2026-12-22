@@ -53,17 +53,18 @@
   function dualShare(code) {
     if (!code) return null;
     return {
-      vercel: location.origin + '/share/' + code,
+      vercel: 'https://keepclip.vercel.app/share/' + code,
       duckdns: 'https://keepclip.duckdns.org/share/' + code,
+      netlify: 'https://tiktok-integration-website.netlify.app/share/' + code,
       current: location.origin + '/share/' + code,
     };
   }
 
   function esc(s) {
     return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/"/g, '&quot;');
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/"/g, '"');
   }
 
   function platformBadge(p) {
