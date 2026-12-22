@@ -2,18 +2,11 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/api/bot1", "destination": "/api/interactions?bot=keepclip" },
-    { "source": "/api/bot2", "destination": "/api/interactions?bot=stacker" },
-    { "source": "/api/keepclip-bot1", "destination": "/api/interactions?bot=keepclip" },
-    { "source": "/api/keepclip-bot2", "destination": "/api/interactions?bot=stacker" },
+    { "source": "/api/bot", "destination": "/api/interactions" },
+    { "source": "/api/keepclip", "destination": "/api/interactions" },
     { "source": "/share/:code", "destination": "/share.html?code=:code" },
-    { "source": "/yt-dashbroad", "destination": "/yt-dashboard.html" },
-    { "source": "/yt-dashbroad.html", "destination": "/yt-dashboard.html" },
     { "source": "/dashboard", "destination": "/dashboard.html" },
-    { "source": "/yt-dashboard", "destination": "/yt-dashboard.html" },
-    { "source": "/settings", "destination": "/settings.html" },
     { "source": "/start", "destination": "/start.html" },
-    { "source": "/home", "destination": "/home.html" },
     { "source": "/docs", "destination": "/docs.html" },
     { "source": "/discord", "destination": "/discord.html" }
   ]
