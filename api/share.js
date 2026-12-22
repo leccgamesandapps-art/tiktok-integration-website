@@ -12,6 +12,7 @@ function shareUrlsFor(req, c) {
     current,
     vercel: `https://keepclip.vercel.app/share/${c}`,
     duckdns: `https://keepclip.duckdns.org/share/${c}`,
+    netlify: `https://tiktok-integration-website.netlify.app/share/${c}`,
   };
 }
 
