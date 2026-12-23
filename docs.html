@@ -1,154 +1,44 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Keepclip Docs</title>
-    <link rel="icon" href="/favicon.svg" />
-    <style>
-      :root {
-        --ink: #1a1510;
-        --ink-2: #4a433a;
-        --paper: #f7f2e8;
-        --rule: #e5dfd3;
-        --accent: #c45c26;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-        background: var(--paper);
-        color: var(--ink);
-        line-height: 1.55;
-      }
-      .wrap { max-width: 720px; margin: 0 auto; padding: 24px 20px 80px; }
-      header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
-      .logo-mark {
-        width: 36px; height: 36px;
-        background: var(--ink); color: var(--paper);
-        display: grid; place-items: center;
-        border-radius: 9px; font-weight: 800; font-size: 18px;
-      }
-      h1 { font-size: 2.2rem; margin: 0 0 8px; }
-      h2 { font-size: 1.5rem; margin: 48px 0 16px; padding-top: 24px; border-top: 1px solid var(--rule); }
-      h2:first-of-type { border-top: 0; margin-top: 16px; }
-      h3 { font-size: 1.1rem; margin: 20px 0 8px; }
-      p, li { color: var(--ink-2); }
-      a { color: var(--accent); }
-      .nav { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 32px; }
-      .nav a {
-        text-decoration: none; font-weight: 600; padding: 8px 14px;
-        border: 1.5px solid var(--ink); border-radius: 999px; color: var(--ink);
-      }
-      .nav a:hover { background: var(--ink); color: var(--paper); }
-      .badge {
-        display: inline-block; font-size: 0.75rem; font-weight: 700;
-        padding: 3px 8px; border-radius: 999px; background: var(--accent); color: #fff;
-      }
-      .version-card {
-        border: 1.5px solid var(--rule); border-radius: 14px; padding: 16px 18px; margin: 14px 0;
-        background: #fffdf9;
-      }
-      .btn {
-        display: inline-block; text-decoration: none; font-weight: 600;
-        padding: 10px 16px; border-radius: 999px; border: 1.5px solid var(--ink); color: var(--ink);
-      }
-      .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
-    </style>
-  </head>
-  <body>
-    <div class="wrap">
-      <header>
-        <div class="logo-mark">K</div>
-        <strong>Keepclip Docs</strong>
-      </header>
-
-      <h1 id="home">Documentation</h1>
-      <p>
-        Keepclip is a private archive for public posts from <strong>TikTok</strong>, <strong>Instagram</strong>,
-        <strong>Threads</strong> (Cloud 1) and <strong>YouTube</strong> / friends (Cloud 2). One account owns both
-        clouds. The Keepclip ID is internal — the UI shows your account name only.
-      </p>
-
-      <div class="nav">
-        <a href="#home">Home</a>
-        <a href="#account">Account &amp; clouds</a>
-        <a href="#version">Versions</a>
-        <a href="#safety">Safety</a>
-      </div>
-
-      <section id="account">
-        <h2>Account &amp; clouds</h2>
-        <ul>
-          <li><strong>Register / login</strong> on <code>/start</code> — required before Cloud 1 or Cloud 2.</li>
-          <li><strong>Front of account:</strong> display name (or email).</li>
-          <li><strong>Keepclip ID:</strong> generated at signup, stored server-side / session — not shown as a public code.</li>
-          <li><strong>Cloud 1</strong> — <code>/dashboard</code> — TikTok, Instagram, Threads.</li>
-          <li><strong>Cloud 2</strong> — <code>/yt-dashboard</code> — YouTube, friends, Your2Code.</li>
-          <li>Labels look like <em>“Name · Cloud 1”</em> / <em>“Name · Cloud 2”</em> — not random cloud IDs.</li>
-          <li>Switch clouds from Settings on either side.</li>
-        </ul>
-      </section>
-
-      <section id="version">
-        <h2>Version history</h2>
-        <p>Current release: <span class="badge">V1 A1.0.5 B1.0.1</span></p>
-
-        <div class="version-card">
-          <h3>V1 A1.0.5 · B1.0.1 <span class="badge">Latest</span></h3>
-          <ul>
-            <li>Official multi-platform home (TikTok, Instagram, Threads, YouTube)</li>
-            <li>Cloud 1 / Cloud 2 by account name — hide random cloud codes</li>
-            <li>Auth gate: dashboard &amp; yt-dashboard require login</li>
-            <li>Settings switch between Cloud 1 ↔ Cloud 2</li>
-            <li>Removed Second Cloud demo users</li>
-            <li>Stacker: <code>/fanselect type:xscc</code>; dual Discord register</li>
-          </ul>
-        </div>
-
-        <div class="version-card">
-          <h3>A1.0.4 · B1.0.1</h3>
-          <ul>
-            <li>Dual Discord bots (Keepclip + Stacker) path-scoped interactions</li>
-            <li>Main Cloud / Second Cloud model under one account</li>
-          </ul>
-        </div>
-
-        <div class="version-card">
-          <h3>A1.0.3 · A1.0.2 · A1.0.1 · A1.0.0</h3>
-          <ul>
-            <li>A1.0.3 — YourCode / Instagram–Threads extraction polish</li>
-            <li>A1.0.2 — dashboard #link / #saved reliability</li>
-            <li>A1.0.1 — Discord connect / share foundation</li>
-            <li>A1.0.0 — initial Server 1 (clips) product shell</li>
-          </ul>
-        </div>
-
-        <div class="version-card">
-          <h3>B1.0.1 · B1.0.0</h3>
-          <ul>
-            <li>B1.0.1 — Cloud 2 auth gate, settings, no demos</li>
-            <li>B1.0.0 — Server 2 YouTube &amp; friends shell added</li>
-          </ul>
-        </div>
-      </section>
-
-      <section id="safety">
-        <h2>Safety</h2>
-        <p>
-          Keepclip is a personal archive. Only save content you may keep for personal use. Do not redistribute
-          copyrighted media. Keepclip IDs and tokens must not be posted publicly.
-        </p>
-        <div class="btn-row">
-          <a class="btn" href="/safety#terms">Terms</a>
-          <a class="btn" href="/safety#policy">Policy</a>
-        </div>
-      </section>
-
-      <p style="margin-top:48px">
-        <a href="/">← Home</a> · <a href="/dashboard">Cloud 1</a> · <a href="/yt-dashboard">Cloud 2</a> ·
-        <a href="/discord">Discord</a>
-      </p>
-    </div>
-  </body>
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Docs — Keepclip</title>
+<link rel="stylesheet" href="/public/css/app.css"/>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="/"><span class="mark">K</span> Keepclip</a>
+    <nav class="nav">
+      <a href="/dashboard.html#home">Dashboard</a>
+      <a href="/discord.html">Discord</a>
+    </nav>
+  </div>
+  <h1>Docs · V1 A1.0.0</h1>
+  <div class="card">
+    <h2>One cloud</h2>
+    <p class="muted">TikTok, Instagram, Threads, and YouTube live in a single library. Links are auto-detected — no platform picker.</p>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Dashboard routes</h2>
+    <ul class="fine">
+      <li><code>#home</code> — overview</li>
+      <li><code>#link</code> — paste any supported URL</li>
+      <li><code>#link_view_tiktok</code> · <code>#link_view_instagram</code> · <code>#link_view_threads</code> · <code>#link_view_youtube</code></li>
+      <li><code>#saved</code> — filters: ALL / TIKTOK / INSTAGRAM / THREADS / YOUTUBE</li>
+      <li><code>#saved_view_*</code> — open a saved item by platform</li>
+      <li><code>#settings</code> — account + logout</li>
+    </ul>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Share</h2>
+    <p class="muted">One <strong>YourCode</strong> per saved item. Works on this host and keepclip.duckdns.org.</p>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Discord</h2>
+    <p class="muted"><code>/keepclip share yourcode:…</code> — combined share (no separate yt_share).</p>
+  </div>
+  <p class="footer">Keepclip V1 A1.0.0</p>
+</div>
+</body>
 </html>

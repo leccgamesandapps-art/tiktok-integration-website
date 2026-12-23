@@ -1,17 +1,37 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <title>Shared clip — Keepclip</title>
-    <meta name="description" content="View a shared Keepclip library or video." />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/entry-share.tsx"></script>
-  </body>
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Share — Keepclip</title>
+<link rel="stylesheet" href="/public/css/app.css"/>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="brand" href="/"><span class="mark">K</span> Share</a></div>
+  <div class="card" id="box"><p class="muted">Loading…</p></div>
+</div>
+<script>
+(function(){
+  const parts = location.pathname.split('/').filter(Boolean);
+  let code = '';
+  if (parts[0]==='share' && parts[1]) code = parts[1];
+  if (!code) code = new URLSearchParams(location.search).get('code')||'';
+  code = code.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const box = document.getElementById('box');
+  if (!code){ box.innerHTML='<p class="err">Missing share code</p>'; return; }
+  fetch('/api/share?action=public&code='+encodeURIComponent(code))
+    .then(r=>r.json())
+    .then(j=>{
+      if (!j.ok||!j.share){ box.innerHTML='<p class="err">'+(j.error||'Not found')+'</p>'; return; }
+      const s=j.share;
+      box.innerHTML = '<h1>'+(s.title||'Shared clip')+'</h1>'+
+        '<p class="fine">'+(s.platform||'')+' · '+(s.author||'')+'</p>'+
+        (s.thumb?'<img src="'+s.thumb+'" style="max-width:100%;border-radius:12px"/>':'')+
+        '<p class="fine"><a href="'+(s.url||'#')+'" target="_blank" rel="noopener">Original</a></p>'+
+        '<p class="fine mono">code '+code+'</p>';
+    })
+    .catch(()=> box.innerHTML='<p class="err">Failed to load</p>');
+})();
+</script>
+</body>
 </html>

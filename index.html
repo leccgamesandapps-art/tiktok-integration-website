@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Keepclip V1</title>
+<title>Keepclip V1 A1.0.0</title>
 <link rel="stylesheet" href="/public/css/app.css"/>
 <script src="/public/js/session.js"></script>
 </head>
@@ -13,36 +13,29 @@
     <a class="brand" href="/"><span class="mark">K</span> Keepclip</a>
     <nav class="nav">
       <a href="/start.html">Sign in</a>
-      <a href="/home.html">Home</a>
       <a href="/docs.html">Docs</a>
+      <a href="/discord.html">Discord</a>
     </nav>
   </div>
   <section class="hero">
-    <p class="badge">V1 A1.0.0 · B1.0.0</p>
-    <h1>Save public clips. Two clouds. One account.</h1>
-    <p class="muted">Cloud 1 — TikTok, Instagram, Threads. Cloud 2 — YouTube. Share with YourCode / YourYTCode.</p>
+    <p class="badge">V1 A1.0.0 · One cloud</p>
+    <h1>Save public clips. One account. One cloud.</h1>
+    <p class="muted">TikTok · Instagram · Threads · YouTube — auto-detected. Share with YourCode.</p>
     <div class="row" style="margin-top:16px">
       <a class="btn btn-primary" href="/start.html#signup">Create account</a>
       <a class="btn" href="/start.html#signin">Log in</a>
       <a class="btn btn-ghost" href="/docs.html">Docs</a>
     </div>
   </section>
-  <div class="grid grid-2" style="margin-top:24px">
-    <a class="card" href="/dashboard.html#link" style="color:inherit">
-      <span class="badge badge-s1">Server 1 · A1.0.0</span>
-      <h2>Dashboard</h2>
-      <p class="muted">Paste TikTok / Instagram / Threads links, save to Cloud 1, share YourCode.</p>
-    </a>
-    <a class="card" href="/yt-dashboard.html#link" style="color:inherit">
-      <span class="badge badge-s2">Server 2 · B1.0.0</span>
-      <h2>YT Dashboard</h2>
-      <p class="muted">Paste YouTube links, save to Cloud 2, share YourYTCode.</p>
-    </a>
+  <div class="card" style="margin-top:24px">
+    <h2>Dashboard</h2>
+    <p class="muted">Paste any supported link. Platform is detected automatically. Filter saved items by platform.</p>
+    <a class="btn btn-primary" href="/dashboard.html#link">Open dashboard</a>
   </div>
-  <p class="footer">© Keepclip · vercel.app &amp; duckdns.org</p>
+  <p class="footer">Keepclip V1 A1.0.0</p>
 </div>
 <script>
-  if (KC.getUser()) location.replace('/home.html');
+  if (KC.getUser()) location.replace('/dashboard.html#home');
 </script>
 </body>
 </html>
